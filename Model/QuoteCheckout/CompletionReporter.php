@@ -4,9 +4,12 @@
  *
  * `POST /integrations/magento/quote-checkout/complete` (Model\QuoteCheckout\CheckoutApiClient)
  * with the checkout reference the cart lines carry, the order's entity id and increment id, its
- * state and its payment method. TackQuote moves the quote's claim to "ordered" with this order
- * and, when the state is paid-like (`processing`, `complete`) and the method is not
- * `tackquote_net_terms`, settles the quote.
+ * state, its payment method and its money (grand total, total paid, goods subtotal net of the
+ * order discount, line count, order currency). TackQuote moves the quote's claim to "ordered"
+ * with this order and settles the quote only when the money says it was paid in full
+ * (`total_paid` covers `grand_total`; `processing` alone can be an authorization), the goods
+ * match the quote's, and the method is not `tackquote_net_terms`. A report without the money
+ * (module before this field set) only links; TackQuote's order pull then settles it.
  *
  * IDEMPOTENT ON THE SERVER: the same (reference, order) answers the same body however often it is
  * sent, so a retry or a second observer run is harmless; a DIFFERENT order through the same
@@ -95,7 +98,8 @@ class CompletionReporter
      *
      * @param OrderInterface $order
      * @return array{quoteRef: string, orderId: string, incrementId: string, state?: string,
-     *               paymentMethod?: string}|null
+     *               paymentMethod?: string, grandTotal?: string, totalPaid?: string,
+     *               goodsSubtotal?: string, lineCount?: int, currency?: string}|null
      */
     public function body(OrderInterface $order): ?array
     {
@@ -116,7 +120,40 @@ class CompletionReporter
             $body['paymentMethod'] = $method;
         }
 
-        return $body;
+        return $body + $this->money($order);
+    }
+
+    /**
+     * The order's money in ORDER currency (never the `base_*` fields), or nothing when any
+     * part is missing: TackQuote then settles from its order pull instead. The goods are
+     * `subtotal` (ex tax) plus `discount_amount`, which Magento stores negative.
+     *
+     * @param OrderInterface $order
+     * @return array{grandTotal?: string, totalPaid?: string, goodsSubtotal?: string,
+     *               lineCount?: int, currency?: string}
+     */
+    public function money(OrderInterface $order): array
+    {
+        $grand = $order->getGrandTotal();
+        $subtotal = $order->getSubtotal();
+        $currency = strtoupper((string) $order->getOrderCurrencyCode());
+        if ($grand === null || $subtotal === null || preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
+            return [];
+        }
+        $paid = (float) ($order->getTotalPaid() ?? 0);
+        $goods = (float) $subtotal - abs((float) ($order->getDiscountAmount() ?? 0));
+        $lines = count((array) $order->getItems());
+        if ((float) $grand < 0 || $paid < 0 || $lines < 1) {
+            return [];
+        }
+
+        return [
+            'grandTotal' => number_format((float) $grand, 4, '.', ''),
+            'totalPaid' => number_format($paid, 4, '.', ''),
+            'goodsSubtotal' => number_format($goods, 4, '.', ''),
+            'lineCount' => min($lines, 10000),
+            'currency' => $currency,
+        ];
     }
 
     /**

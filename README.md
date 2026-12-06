@@ -1730,6 +1730,14 @@ magento-extension/                              (repository root)
 
 ## Changelog
 
+### Unreleased
+- The quote-checkout completion report (`POST /integrations/magento/quote-checkout/complete`) now
+  carries the order's money in order currency: `grandTotal`, `totalPaid`, `goodsSubtotal`
+  (`subtotal` net of the order discount), `lineCount` and `currency`. TackQuote settles an
+  accepted quote from this report only when the money shows it was paid in full and the goods
+  match the quote; a report from an earlier module version links the order and TackQuote's order
+  pull settles it. Requires the TackQuote API change of tack PR #1642.
+
 ### 1.5.3 (2026-11-11)
 
 - **"No dates in the past" follows the seller's calendar.** A wholesale application date field

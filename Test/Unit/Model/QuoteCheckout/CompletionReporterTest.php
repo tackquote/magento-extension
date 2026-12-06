@@ -100,6 +100,34 @@ class CompletionReporterTest extends TestCase
         );
     }
 
+    public function testTheReportCarriesTheOrderMoneyInOrderCurrency(): void
+    {
+        $order = $this->order([$this->marker(), $this->marker()]);
+        $order->method('getGrandTotal')->willReturn(1917.6);
+        $order->method('getTotalPaid')->willReturn(1917.6);
+        $order->method('getSubtotal')->willReturn(2022.0);
+        $order->method('getDiscountAmount')->willReturn(-404.4);
+        $order->method('getOrderCurrencyCode')->willReturn('usd');
+        self::assertTrue($this->reporter()->report($order));
+        $body = $this->sent[0][0];
+        self::assertSame('1917.6000', $body['grandTotal']);
+        self::assertSame('1917.6000', $body['totalPaid']);
+        self::assertSame('1617.6000', $body['goodsSubtotal']);
+        self::assertSame(2, $body['lineCount']);
+        self::assertSame('USD', $body['currency']);
+    }
+
+    public function testNoCurrencyMeansNoMoneyFields(): void
+    {
+        $order = $this->order([$this->marker()]);
+        $order->method('getGrandTotal')->willReturn(100.0);
+        $order->method('getSubtotal')->willReturn(100.0);
+        $order->method('getOrderCurrencyCode')->willReturn(null);
+        self::assertTrue($this->reporter()->report($order));
+        self::assertArrayNotHasKey('grandTotal', $this->sent[0][0]);
+        self::assertArrayNotHasKey('currency', $this->sent[0][0]);
+    }
+
     public function testTheSameOrderIsReportedTheSameWayEveryTime(): void
     {
         // The server is idempotent on (reference, order): a repeat is harmless only if the
