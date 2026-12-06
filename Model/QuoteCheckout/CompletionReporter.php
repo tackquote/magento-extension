@@ -5,7 +5,8 @@
  * `POST /integrations/magento/quote-checkout/complete` (Model\QuoteCheckout\CheckoutApiClient)
  * with the checkout reference the cart lines carry, the order's entity id and increment id, its
  * state, its payment method and its money (grand total, total paid, goods subtotal net of the
- * order discount, line count, order currency). TackQuote moves the quote's claim to "ordered"
+ * order discount, line count, order currency) and its parent lines (SKU and quantity ordered),
+ * which TackQuote compares with the lines the checkout link issued. TackQuote moves the quote's claim to "ordered"
  * with this order and settles the quote only when the money says it was paid in full
  * (`total_paid` covers `grand_total`; `processing` alone can be an authorization), the goods
  * match the quote's, and the method is not `tackquote_net_terms`. A report without the money
@@ -129,8 +130,8 @@ class CompletionReporter
      * `subtotal` (ex tax) plus `discount_amount`, which Magento stores negative.
      *
      * @param OrderInterface $order
-     * @return array{grandTotal?: string, totalPaid?: string, goodsSubtotal?: string,
-     *               lineCount?: int, currency?: string}
+     * @return array{lines?: list<array{sku: string, qty: float}>, grandTotal?: string,
+     *               totalPaid?: string, goodsSubtotal?: string, lineCount?: int, currency?: string}
      */
     public function money(OrderInterface $order): array
     {
@@ -147,7 +148,25 @@ class CompletionReporter
             return [];
         }
 
+        $orderLines = [];
+        foreach ((array) $order->getItems() as $item) {
+            // Parent lines only: a configurable's child repeats its parent's SKU and quantity.
+            if (!is_object($item) || !method_exists($item, 'getSku')
+                || (method_exists($item, 'getParentItemId') && $item->getParentItemId())) {
+                continue;
+            }
+            $sku = trim((string) $item->getSku());
+            if ($sku === '') {
+                continue;
+            }
+            if (strlen($sku) > 64) {
+                return [];
+            }
+            $orderLines[] = ['sku' => $sku, 'qty' => (float) $item->getQtyOrdered()];
+        }
+
         return [
+            'lines' => array_slice($orderLines, 0, 1000),
             'grandTotal' => number_format((float) $grand, 4, '.', ''),
             'totalPaid' => number_format($paid, 4, '.', ''),
             'goodsSubtotal' => number_format($goods, 4, '.', ''),

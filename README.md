@@ -1733,9 +1733,10 @@ magento-extension/                              (repository root)
 ### Unreleased
 - The quote-checkout completion report (`POST /integrations/magento/quote-checkout/complete`) now
   carries the order's money in order currency: `grandTotal`, `totalPaid`, `goodsSubtotal`
-  (`subtotal` net of the order discount), `lineCount` and `currency`. TackQuote settles an
-  accepted quote from this report only when the money shows it was paid in full and the goods
-  match the quote; a report from an earlier module version links the order and TackQuote's order
+  (`subtotal` net of the order discount), `lineCount`, `currency` and the order's parent `lines`
+  (SKU and quantity ordered). TackQuote settles an
+  accepted quote from this report only when the money shows it was paid in full, the goods
+  match the quote and the lines match the lines the checkout link issued; a report from an earlier module version links the order and TackQuote's order
   pull settles it. Requires the TackQuote API change of tack PR #1642.
 
 ### 1.5.3 (2026-11-11)
