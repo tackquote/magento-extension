@@ -1780,6 +1780,10 @@ magento-extension/                              (repository root)
   accepted quote from this report only when the money shows it was paid in full, the goods
   match the quote and the lines match the lines the checkout link issued; a report from an earlier module version links the order and TackQuote's order
   pull settles it. The server half is live on TackQuote since 2026-12-06.
+- Known UNVERIFIED in 1.6.0 (not yet checked on a live Magento 2.4 store): where "My Quotes"
+  sits in the account navigation (sortOrder 225, meant to be just below My Orders at 230); the
+  table layout on Luma and Hyva themes; paging past 20 quotes; a linked vs an unlinked customer;
+  and the order-money report on a real paid order (configurable and bundle lines).
 
 ### 1.5.4 (2026-12-22)
 
