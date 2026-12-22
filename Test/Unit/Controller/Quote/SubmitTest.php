@@ -281,7 +281,6 @@ class SubmitTest extends TestCase
     private function invokePrivate(Submit $subject, string $method, array $args)
     {
         $reflection = new \ReflectionMethod(Submit::class, $method);
-        $reflection->setAccessible(true);
 
         return $reflection->invokeArgs($subject, $args);
     }

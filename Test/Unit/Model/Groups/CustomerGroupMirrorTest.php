@@ -266,7 +266,6 @@ class CustomerGroupMirrorTest extends TestCase
     private function rebuild(): void
     {
         $reflection = new \ReflectionProperty(CustomerGroupMirror::class, 'config');
-        $reflection->setAccessible(true);
         $reflection->setValue($this->mirror, $this->config);
     }
 }
