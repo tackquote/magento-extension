@@ -44,6 +44,7 @@
                 <enable_wholesale_tab>0</enable_wholesale_tab>
                 <wholesale_form_slug></wholesale_form_slug>
                 <enable_net_terms_tab>0</enable_net_terms_tab>
+                <enable_my_quotes_tab>0</enable_my_quotes_tab>
             </forms>
             <b2b_groups>
                 <customer_groups></customer_groups>

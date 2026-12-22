@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!--
+  My Account > My Quotes. Per-customer content: not cacheable, so the page never enters the
+  full-page cache (and the block keeps nothing in any Magento cache either).
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <update handle="customer_account"/>
+    <body>
+        <referenceContainer name="content">
+            <block class="TackQuote\Quotes\Block\Account\MyQuotes"
+                   name="tackquote.account.quotes"
+                   template="TackQuote_Quotes::account/my-quotes.phtml"
+                   cacheable="false"/>
+        </referenceContainer>
+    </body>
+</page>

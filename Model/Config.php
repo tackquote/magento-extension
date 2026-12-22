@@ -88,6 +88,7 @@ class Config
     private const XML_PATH_FORMS_WHOLESALE_TAB = 'tackquote_quotes/forms/enable_wholesale_tab';
     private const XML_PATH_FORMS_WHOLESALE_SLUG = 'tackquote_quotes/forms/wholesale_form_slug';
     private const XML_PATH_FORMS_NET_TERMS_TAB = 'tackquote_quotes/forms/enable_net_terms_tab';
+    private const XML_PATH_FORMS_MY_QUOTES_TAB = 'tackquote_quotes/forms/enable_my_quotes_tab';
     /** The "Pay on net terms" method's own PO-number switch (Sales > Payment Methods path). */
     private const XML_PATH_NET_TERMS_PO_NUMBER = 'payment/tackquote_net_terms/po_number';
     /** This install's id, written ONCE by Setup\Patch\Data\CreateInstallId (default scope). */
@@ -559,6 +560,21 @@ class Config
     {
         return $this->isConfigured($storeId) && (bool) $this->scopeConfig->isSetFlag(
             self::XML_PATH_FORMS_NET_TERMS_TAB,
+            ScopeInterface::SCOPE_STORE,
+            $storeId
+        );
+    }
+
+    /**
+     * Whether the "My Quotes" tab is shown in My Account (needs a TackQuote API key too).
+     *
+     * @param int|null $storeId
+     * @return bool
+     */
+    public function isMyQuotesTabEnabled(?int $storeId = null): bool
+    {
+        return $this->isConfigured($storeId) && (bool) $this->scopeConfig->isSetFlag(
+            self::XML_PATH_FORMS_MY_QUOTES_TAB,
             ScopeInterface::SCOPE_STORE,
             $storeId
         );

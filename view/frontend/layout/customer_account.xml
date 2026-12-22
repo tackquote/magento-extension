@@ -1,7 +1,9 @@
 <?xml version="1.0"?>
 <!--
   My Account navigation links for the Wholesale account and Net terms tabs (lane
-  MG-FORMS-TERMS). `ifconfig` hides a link while its tab is switched off; the controllers
+  MG-FORMS-TERMS) and the My Quotes tab (1.6.0). sortOrder 225 puts My Quotes just below
+  My Orders, which Magento_Sales gives 230 (UNVERIFIED against a live 2.4.9 navigation).
+  `ifconfig` hides a link while its tab is switched off; the controllers
   answer 404 then as well, and also require a TackQuote API key.
 -->
 <page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -24,6 +26,15 @@
                     <argument name="path" xsi:type="string">tackquote/account/netterms</argument>
                     <argument name="label" xsi:type="string" translate="true">Net terms</argument>
                     <argument name="sortOrder" xsi:type="number">214</argument>
+                </arguments>
+            </block>
+            <block class="Magento\Customer\Block\Account\SortLinkInterface"
+                   name="tackquote-account-navigation-my-quotes-link"
+                   ifconfig="tackquote_quotes/forms/enable_my_quotes_tab">
+                <arguments>
+                    <argument name="path" xsi:type="string">tackquote/account/quotes</argument>
+                    <argument name="label" xsi:type="string" translate="true">My Quotes</argument>
+                    <argument name="sortOrder" xsi:type="number">225</argument>
                 </arguments>
             </block>
         </referenceBlock>

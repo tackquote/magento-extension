@@ -101,6 +101,45 @@ class AccountApiClientTest extends TestCase
         }
     }
 
+    public function testMyQuotesNamesTheSignedInCustomerAndPagesWithTheCursor(): void
+    {
+        $who = new AccountIdentity(42, 'Buyer@Example.test', self::INSTALL, true);
+        $client = $this->client();
+        $client->getMyQuotes($who, '', 20, 'de-DE');
+        $client->getMyQuotes($who, 'MjAyNi0xMC0wMXxhYmM', 500, '');
+
+        self::assertStringStartsWith(self::API_BASE . '/storefront/v1/my-quotes?', $this->sent[0]['url']);
+        self::assertSame('GET', $this->sent[0]['method']);
+        self::assertSame(
+            ['buyerEmail' => 'buyer@example.test', 'buyerExternalId' => '42', 'limit' => '20', 'locale' => 'de-DE'],
+            $this->query($this->sent[0]['url'])
+        );
+        self::assertSame('magento', $this->sent[0]['headers']['X-TackQuote-Platform'] ?? null);
+        self::assertSame(self::INSTALL, $this->sent[0]['headers']['X-TackQuote-Store-Id'] ?? null);
+        self::assertSame(self::KEY, $this->sent[0]['headers']['X-Api-Key'] ?? null);
+        foreach (array_keys($this->sent[0]['headers']) as $name) {
+            self::assertNotSame('authorization', strtolower((string) $name));
+        }
+        // Page two carries the cursor; the limit is held to the server's maximum of 50.
+        self::assertSame(
+            [
+                'buyerEmail' => 'buyer@example.test',
+                'buyerExternalId' => '42',
+                'limit' => '50',
+                'cursor' => 'MjAyNi0xMC0wMXxhYmM',
+            ],
+            $this->query($this->sent[1]['url'])
+        );
+    }
+
+    public function testMyQuotesForNobodyMakesNoRequest(): void
+    {
+        $result = $this->client()->getMyQuotes(new AccountIdentity(0, '', self::INSTALL, true));
+
+        self::assertSame(['ok' => false, 'status' => 0], $result);
+        self::assertSame([], $this->sent);
+    }
+
     public function testAnOlderServerGetsTheEmailOnlyNeverABareCustomerId(): void
     {
         $who = new AccountIdentity(42, 'buyer@example.test', self::INSTALL, false);
