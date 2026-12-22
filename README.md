@@ -944,6 +944,36 @@ method and shows the application form, never a status. Applications are limited 
 limits. UNVERIFIED on a live store: the navigation links (`customer_account.xml`), the
 checkout renderer, and the order payment carrying `po_number` from the quote.
 
+## My Quotes (signed-in customers)
+
+**Stores > Configuration > TackQuote > TackQuote Settings > Forms: Show "My Quotes" tab**
+(off by default; it also needs the API key). Adds **My Quotes** to the My Account navigation,
+just below My Orders, at `/tackquote/account/quotes`. The page lists the signed-in customer's
+own TackQuote quotes, newest first, 20 a page: quote number, date, status, total, valid-until
+date, and **View quote**, which opens the quote in the TackQuote buyer portal in a new tab. The
+button reads **Sign in to view** when the quote's link has expired. **Older quotes** follows
+TackQuote's cursor, and **Newest quotes** goes back to the first page.
+
+- **Route.** `GET /storefront/v1/my-quotes?limit=20&cursor=&locale=`. The API key needs the
+  **`quotes:read`** scope; a key without it gets 403 and the tab says "Quotes are unavailable
+  right now". The key that *Connect to TackQuote* creates does not carry `quotes:read` yet, so
+  use a key made in TackQuote with that scope until it does.
+- **Who.** The customer is named exactly as on the Wholesale account and Net terms tabs
+  (`Model/Forms/AccountIdentity.php`): the account email and, where the server namespaces
+  Magento customers, the customer id with this install's id. Nothing from the request names
+  the customer. TackQuote lists quotes only for a buyer linked to that Magento customer (an
+  approved wholesale application filed from this store, or a link the seller made); anyone
+  else sees that their quotes appear once the account is linked.
+- **Fails closed.** TackQuote down, a 4xx/5xx, `anonymous`, or any answer this module does not
+  recognise shows one sentence, "Quotes are unavailable right now.", and no error detail. A
+  link that is not https is not shown; an unknown status shows no status.
+- **Caching.** None. The page block is `cacheable="false"`, so the page never enters the
+  full-page cache, and the answer is not stored in any Magento cache; each visit asks
+  TackQuote, which answers `Cache-Control: private, no-store`.
+- Code: `Controller/Account/Quotes.php`, `Block/Account/MyQuotes.php`,
+  `Model/Account/MyQuotesView.php`, `view/frontend/templates/account/my-quotes.phtml`.
+  UNVERIFIED on a live store: the navigation position and the table under Luma and Hyvä.
+
 ## B2B checkout (signed-in customers)
 
 **Stores > Configuration > TackQuote > TackQuote Settings > B2B Checkout (signed-in
@@ -1731,6 +1761,18 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.6.0 (2026-12-22)
+
+- **New: a "My Quotes" tab in My Account** (off by default, under *Forms*). It lists the
+  signed-in customer's own TackQuote quotes, 20 a page, with a link to open each one in the
+  buyer portal, read from `GET /storefront/v1/my-quotes` (API key scope `quotes:read`). The
+  customer is named the way the Wholesale account and Net terms tabs name them, quotes are
+  listed only for a customer linked to a TackQuote buyer, every failure shows "Quotes are
+  unavailable right now" with no detail, and nothing is cached. See
+  [My Quotes](#my-quotes-signed-in-customers).
+- The tab's text is translated in the seven bundled languages (machine-assisted, pending
+  native review, like the other catalogues).
 
 ### 1.5.4 (2026-12-22)
 

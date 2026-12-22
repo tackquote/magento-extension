@@ -13,6 +13,7 @@
  *   GET  wholesale-application                         none|pending|approved|rejected
  *   GET  net-terms                                     NetTermsResult
  *   POST credit-application  SubmitCreditApplicationDto                     (buyers:write)
+ *   GET  my-quotes?limit=&cursor=&locale=              the customer's quotes (quotes:read)
  *
  * AUTHENTICATION: the store's API key in `X-Api-Key` and nothing in `Authorization` (the
  * route refuses two storefront credentials). Every call gets a FRESH Curl from the factory,
@@ -205,6 +206,42 @@ class AccountApiClient
         }
 
         return $this->send('GET', 'net-terms', $who->query(), $who->headers(), null, $storeId);
+    }
+
+    /**
+     * The signed-in customer's own quotes, newest first (`GET my-quotes`, scope `quotes:read`).
+     *
+     * The customer is the asserted identity ($who: the account email and, where the server
+     * namespaces Magento ids, the customer id with this install's id). Nothing from the
+     * request names them. TackQuote lists quotes only for a buyer linked to that Magento
+     * customer and answers `unlinked` for anyone else (storefront-my-quotes.core.ts).
+     *
+     * @param AccountIdentity $who
+     * @param string $cursor TackQuote's `nextCursor` from the previous page, already shape-checked, or ''.
+     * @param int $limit 1-50; clamped.
+     * @param string $locale BCP 47 tag for TackQuote's formatted totals, or ''.
+     * @param int|null $storeId
+     * @return array{ok: bool, status: int, data?: array, message?: string}
+     */
+    public function getMyQuotes(
+        AccountIdentity $who,
+        string $cursor = '',
+        int $limit = 20,
+        string $locale = '',
+        ?int $storeId = null
+    ): array {
+        if (!$who->isSignedIn()) {
+            return ['ok' => false, 'status' => 0];
+        }
+        $query = $who->query() + ['limit' => (string) max(1, min(50, $limit))];
+        if ($cursor !== '') {
+            $query['cursor'] = $cursor;
+        }
+        if ($locale !== '') {
+            $query['locale'] = substr($locale, 0, 35);
+        }
+
+        return $this->send('GET', 'my-quotes', $query, $who->headers(), null, $storeId);
     }
 
     /**
