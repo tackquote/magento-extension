@@ -34,7 +34,6 @@ class WholesaleFormCalendarTest extends TestCase
         $block = (new \ReflectionClass(WholesaleForm::class))->newInstanceWithoutConstructor();
         $set = function (string $name, $value) use ($block): void {
             $property = new \ReflectionProperty(WholesaleForm::class, $name);
-            $property->setAccessible(true);
             $property->setValue($block, $value);
         };
         $set('form', $form);
@@ -54,7 +53,6 @@ class WholesaleFormCalendarTest extends TestCase
         $inline->method('isAllowed')->willReturn(false);
         foreach (['escaper' => new \Magento\Framework\ZendEscaper(), 'translateInline' => $inline] as $name => $value) {
             $property = new \ReflectionProperty(Escaper::class, $name);
-            $property->setAccessible(true);
             $property->setValue($escaper, $value);
         }
 

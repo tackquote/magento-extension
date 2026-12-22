@@ -1327,11 +1327,13 @@ redirect. The token is never put in a redirect target or a log line.
 
 ## Requirements
 
-- Magento Open Source / Adobe Commerce **2.4.5 – 2.4.8** (`composer.json` pins the module
+- Magento Open Source / Adobe Commerce **2.4.5 – 2.4.9** (`composer.json` pins the module
   package series Magento itself uses: `magento/framework: 103.0.*`,
-  `magento/module-catalog: 104.0.*`, and so on).
-- PHP **8.1 – 8.4** — the union of what those Magento releases support (2.4.5 still allows
-  8.1; 2.4.8 allows 8.4).
+  `magento/module-catalog: 104.0.*`, and so on). 2.4.9 (GA 2026-05-12) ships
+  `magento/framework` 103.0.9 and keeps every module on the same series, so the constraints
+  admit it unchanged.
+- PHP **8.1 – 8.5**: the union of what those Magento releases allow (2.4.5 still allows 8.1;
+  2.4.9's Composer metadata allows 8.3 – 8.5, and Adobe's system requirements list 8.5 for it).
 - Magento **cron** must be running (`etc/crontab.xml` warms the registration policy).
 
 ## Licence
@@ -1729,6 +1731,22 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.5.4 (2026-12-22)
+
+- **Magento 2.4.9 and PHP 8.5 checked.** No constraint change was needed: the 2.4.9 metapackage
+  (`magento/product-community-edition` 2.4.9, Mage-OS mirror metadata) requires
+  `magento/framework` 103.0.9 and keeps every module this package names on its existing series
+  (`module-quote` 101.2.9, `module-checkout` 100.4.9, `module-catalog` 104.0.9, and so on), so
+  `composer.json` already admits it. The same check passes for 2.4.4 through 2.4.8-p5 and for
+  2.4.10-alpha1. Every core method this module plugs (`Quote::addProduct`, `Cart::updateItems`,
+  `QuoteManagement::submit`, `Pricing\Render::render`, `MethodList::getAvailableMethods`,
+  `Shipping::collectRates`, `Topmenu::getHtml`, and the rest in `etc/**/di.xml`) has the same
+  signature in the 2.4.9 packages as in 2.4.8-p5. 2.4.6 stays admitted: Adobe's lifecycle
+  policy keeps it in extended support until 2027-08-31.
+- **Every PHP file lints clean on PHP 8.5** with all deprecations shown (no implicit nullable
+  parameters, no deprecated calls in shipped code). The unit tests no longer call
+  `Reflection*::setAccessible()`, which has done nothing since PHP 8.1 and is deprecated in 8.5.
 
 ### 1.5.3 (2026-11-11)
 
