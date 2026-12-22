@@ -169,7 +169,7 @@ class MyQuotesViewTest extends TestCase
             'no request made' => [[]],
             'transport failure' => [['ok' => false, 'status' => 0]],
             'scope missing' => [
-                ['ok' => false, 'status' => 403, 'message' => 'API key lacks required scope: quotes:read'],
+                ['ok' => false, 'status' => 403, 'message' => 'API key lacks required scope: storefront:read'],
             ],
             'server error' => [['ok' => false, 'status' => 500]],
             'anonymous' => [['ok' => true, 'status' => 200, 'data' => ['status' => 'anonymous']]],

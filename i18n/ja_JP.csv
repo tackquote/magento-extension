@@ -445,7 +445,7 @@
 "The last server check failed.","前回のサーバー確認に失敗しました。"
 "My Quotes","見積もり一覧"
 "Show ""My Quotes"" tab","「見積もり一覧」タブを表示"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","ログイン中のお客様ご本人の TackQuote 見積もりを、それぞれを開くリンク付きで表示します。quotes:read スコープを持つ API キーが必要で、TackQuote の購入者に連携されたお客様の見積もりのみを表示します。"
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","ログイン中のお客様ご本人の TackQuote 見積もりを、それぞれを開くリンク付きで表示します。storefront:read スコープを持つ API キーが必要で、TackQuote の購入者に連携されたお客様の見積もりのみを表示します。"
 "Quotes are unavailable right now.","現在、見積もりを表示できません。"
 "You have no quotes yet.","まだ見積もりはありません。"
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","アカウントが当社の見積もりシステムに連携されると、ここに見積もりが表示されます。見積もりが表示されるはずの場合は、お問い合わせください。"

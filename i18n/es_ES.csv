@@ -445,7 +445,7 @@
 "The last server check failed.","La última comprobación del servidor falló."
 "My Quotes","Mis presupuestos"
 "Show ""My Quotes"" tab","Mostrar la pestaña “Mis presupuestos”"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","Los presupuestos de TackQuote del propio cliente con sesión iniciada, con un enlace para abrir cada uno. Requiere una clave de API con el alcance quotes:read y solo muestra presupuestos de clientes vinculados a un comprador de TackQuote."
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","Los presupuestos de TackQuote del propio cliente con sesión iniciada, con un enlace para abrir cada uno. Requiere una clave de API con el alcance storefront:read y solo muestra presupuestos de clientes vinculados a un comprador de TackQuote."
 "Quotes are unavailable right now.","Los presupuestos no están disponibles en este momento."
 "You have no quotes yet.","Todavía no tiene presupuestos."
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","Sus presupuestos aparecerán aquí cuando su cuenta esté vinculada a nuestro sistema de presupuestos. Contáctenos si esperaba ver presupuestos."

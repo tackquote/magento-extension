@@ -4,7 +4,7 @@
  * shows. Plain PHP with no Magento dependency, so every rule here is unit-tested directly.
  *
  * WIRE CONTRACT (tack apps/api/src/modules/storefront-api/storefront-v1-account.controller.ts
- * and storefront-core/storefront-my-quotes.core.ts; scope `quotes:read`,
+ * and storefront-core/storefront-my-quotes.core.ts; scope `storefront:read`,
  * `Cache-Control: private, no-store`):
  *
  *   ?limit=1..50&cursor=<base64url, at most 200 chars>&locale=<BCP 47>

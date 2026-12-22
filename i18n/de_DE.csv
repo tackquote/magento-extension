@@ -445,7 +445,7 @@
 "The last server check failed.","Die letzte Serverprüfung ist fehlgeschlagen."
 "My Quotes","Meine Angebote"
 "Show ""My Quotes"" tab","Reiter „Meine Angebote“ anzeigen"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","Die eigenen TackQuote-Angebote des angemeldeten Kunden, jeweils mit einem Link zum Öffnen. Erfordert einen API-Schlüssel mit dem Bereich quotes:read und listet Angebote nur für Kunden auf, die mit einem TackQuote-Käufer verknüpft sind."
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","Die eigenen TackQuote-Angebote des angemeldeten Kunden, jeweils mit einem Link zum Öffnen. Erfordert einen API-Schlüssel mit dem Bereich storefront:read und listet Angebote nur für Kunden auf, die mit einem TackQuote-Käufer verknüpft sind."
 "Quotes are unavailable right now.","Angebote sind derzeit nicht verfügbar."
 "You have no quotes yet.","Sie haben noch keine Angebote."
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","Ihre Angebote erscheinen hier, sobald Ihr Konto mit unserem Angebotssystem verknüpft ist. Kontaktieren Sie uns, wenn Sie hier Angebote erwartet haben."

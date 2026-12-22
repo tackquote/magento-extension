@@ -445,7 +445,7 @@
 "The last server check failed.","De laatste servercontrole is mislukt."
 "My Quotes","Mijn offertes"
 "Show ""My Quotes"" tab","Tabblad “Mijn offertes” tonen"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","De eigen TackQuote-offertes van de ingelogde klant, elk met een link om de offerte te openen. Vereist een API-sleutel met de scope quotes:read en toont alleen offertes voor klanten die aan een TackQuote-koper zijn gekoppeld."
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","De eigen TackQuote-offertes van de ingelogde klant, elk met een link om de offerte te openen. Vereist een API-sleutel met de scope storefront:read en toont alleen offertes voor klanten die aan een TackQuote-koper zijn gekoppeld."
 "Quotes are unavailable right now.","Offertes zijn op dit moment niet beschikbaar."
 "You have no quotes yet.","U hebt nog geen offertes."
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","Uw offertes verschijnen hier zodra uw account aan ons offertesysteem is gekoppeld. Neem contact met ons op als u offertes verwachtte."

@@ -445,7 +445,7 @@
 "The last server check failed.","La dernière vérification du serveur a échoué."
 "My Quotes","Mes devis"
 "Show ""My Quotes"" tab","Afficher l’onglet « Mes devis »"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","Les devis TackQuote du client connecté, chacun avec un lien pour l’ouvrir. Nécessite une clé d’API avec la portée quotes:read et n’affiche des devis que pour les clients liés à un acheteur TackQuote."
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","Les devis TackQuote du client connecté, chacun avec un lien pour l’ouvrir. Nécessite une clé d’API avec la portée storefront:read et n’affiche des devis que pour les clients liés à un acheteur TackQuote."
 "Quotes are unavailable right now.","Les devis ne sont pas disponibles pour le moment."
 "You have no quotes yet.","Vous n'avez pas encore de devis."
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","Vos devis apparaîtront ici dès que votre compte sera lié à notre système de devis. Contactez-nous si vous vous attendiez à voir des devis."

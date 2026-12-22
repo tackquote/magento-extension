@@ -472,7 +472,7 @@
                        showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Show "My Quotes" tab</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                    <comment>The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.</comment>
+                    <comment>The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.</comment>
                 </field>
             </group>
             <!--

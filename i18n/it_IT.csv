@@ -445,7 +445,7 @@
 "The last server check failed.","L'ultimo controllo del server non è riuscito."
 "My Quotes","I miei preventivi"
 "Show ""My Quotes"" tab","Mostra la scheda “I miei preventivi”"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","I preventivi TackQuote del cliente che ha effettuato l’accesso, ciascuno con un link per aprirlo. Richiede una chiave API con l’ambito quotes:read ed elenca i preventivi solo per i clienti collegati a un acquirente TackQuote."
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","I preventivi TackQuote del cliente che ha effettuato l’accesso, ciascuno con un link per aprirlo. Richiede una chiave API con l’ambito storefront:read ed elenca i preventivi solo per i clienti collegati a un acquirente TackQuote."
 "Quotes are unavailable right now.","I preventivi non sono disponibili al momento."
 "You have no quotes yet.","Non hai ancora preventivi."
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","I tuoi preventivi appariranno qui quando il tuo account sarà collegato al nostro sistema di preventivi. Contattaci se ti aspettavi di vedere dei preventivi."

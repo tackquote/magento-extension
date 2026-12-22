@@ -955,9 +955,9 @@ button reads **Sign in to view** when the quote's link has expired. **Older quot
 TackQuote's cursor, and **Newest quotes** goes back to the first page.
 
 - **Route.** `GET /storefront/v1/my-quotes?limit=20&cursor=&locale=`. The API key needs the
-  **`quotes:read`** scope; a key without it gets 403 and the tab says "Quotes are unavailable
-  right now". The key that *Connect to TackQuote* creates does not carry `quotes:read` yet, so
-  use a key made in TackQuote with that scope until it does.
+  **`storefront:read`** scope (TackQuote's `storefront-v1-account.controller.ts`), which every key
+  *Connect to TackQuote* creates already carries, so no reconnect is needed. A key without it
+  gets 403 and the tab says "Quotes are unavailable right now".
 - **Who.** The customer is named exactly as on the Wholesale account and Net terms tabs
   (`Model/Forms/AccountIdentity.php`): the account email and, where the server namespaces
   Magento customers, the customer id with this install's id. Nothing from the request names
@@ -1766,7 +1766,7 @@ magento-extension/                              (repository root)
 
 - **New: a "My Quotes" tab in My Account** (off by default, under *Forms*). It lists the
   signed-in customer's own TackQuote quotes, 20 a page, with a link to open each one in the
-  buyer portal, read from `GET /storefront/v1/my-quotes` (API key scope `quotes:read`). The
+  buyer portal, read from `GET /storefront/v1/my-quotes` (API key scope `storefront:read`, which Connect keys already hold). The
   customer is named the way the Wholesale account and Net terms tabs name them, quotes are
   listed only for a customer linked to a TackQuote buyer, every failure shows "Quotes are
   unavailable right now" with no detail, and nothing is cached. See

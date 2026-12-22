@@ -447,7 +447,7 @@
 "The last server check failed.","The last server check failed."
 "My Quotes","My Quotes"
 "Show ""My Quotes"" tab","Show ""My Quotes"" tab"
-"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer.","The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the quotes:read scope, and lists quotes only for customers linked to a TackQuote buyer."
+"The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.","The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer."
 "Quotes are unavailable right now.","Quotes are unavailable right now."
 "You have no quotes yet.","You have no quotes yet."
 "Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes.","Your quotes will appear here once your account is linked to our quoting system. Contact us if you expected to see quotes."
