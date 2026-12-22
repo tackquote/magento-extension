@@ -1732,7 +1732,7 @@ magento-extension/                              (repository root)
 
 ## Changelog
 
-### Unreleased
+### 1.5.4 (2026-12-22)
 
 - **Magento 2.4.9 and PHP 8.5 checked.** No constraint change was needed: the 2.4.9 metapackage
   (`magento/product-community-edition` 2.4.9, Mage-OS mirror metadata) requires
