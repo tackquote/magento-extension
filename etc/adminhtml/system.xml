@@ -468,6 +468,12 @@
                     <comment>A net terms application, and the customer's approved terms and credit
                         limit once you approve them in TackQuote.</comment>
                 </field>
+                <field id="enable_my_quotes_tab" translate="label comment" type="select" sortOrder="40"
+                       showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Show "My Quotes" tab</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>The signed-in customer's own TackQuote quotes, with a link to open each one. Needs an API key with the storefront:read scope, and lists quotes only for customers linked to a TackQuote buyer.</comment>
+                </field>
             </group>
             <!--
               "Pay on net terms" (payment/tackquote_net_terms, lane MG-FORMS-TERMS). Kept here,

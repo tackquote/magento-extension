@@ -1,0 +1,104 @@
+<?php
+/**
+ * My Account > My Quotes: the customer's own TackQuote quotes, laid out like Magento's
+ * My Orders table (same classes, so themes style both alike). Every value from TackQuote is
+ * escaped here; links are https only (Model\Account\MyQuotesView) and open in a new tab.
+ *
+ * @var \TackQuote\Quotes\Block\Account\MyQuotes $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @package TackQuote_Quotes
+ */
+
+$quotesPage = $block->getQuotesPage();
+$cursor = $block->getCursor();
+$colQuote = __('Quote');
+$colDate = __('Date');
+$colStatus = __('Status');
+$colTotal = __('Total');
+$colValid = __('Valid until');
+?>
+<?php if ($quotesPage['status'] === 'unlinked'): ?>
+    <?php $unlinkedNote = __(
+        'Your quotes will appear here once your account is linked to our quoting system. '
+        . 'Contact us if you expected to see quotes.'
+    ); ?>
+    <div class="message info empty"><div><?= $escaper->escapeHtml($unlinkedNote) ?></div></div>
+    <?php return; ?>
+<?php endif; ?>
+<?php if ($quotesPage['status'] !== 'listed'): ?>
+    <?php $unavailableNote = __('Quotes are unavailable right now.'); ?>
+    <div class="message info empty"><div><?= $escaper->escapeHtml($unavailableNote) ?></div></div>
+    <?php return; ?>
+<?php endif; ?>
+<?php if ($quotesPage['rows'] === []): ?>
+    <div class="message info empty"><div><?= $escaper->escapeHtml(__('You have no quotes yet.')) ?></div></div>
+    <?php if ($cursor !== ''): ?>
+        <div class="actions-toolbar">
+            <a class="action" href="<?= $escaper->escapeUrl($block->getNewestUrl()) ?>">
+                <span><?= $escaper->escapeHtml(__('Newest quotes')) ?></span>
+            </a>
+        </div>
+    <?php endif; ?>
+    <?php return; ?>
+<?php endif; ?>
+<div class="table-wrapper orders-history tackquote-my-quotes">
+    <table class="data table table-order-items history" id="tackquote-my-quotes-table">
+        <caption class="table-caption"><?= $escaper->escapeHtml(__('My Quotes')) ?></caption>
+        <thead>
+            <tr>
+                <th scope="col" class="col id"><?= $escaper->escapeHtml($colQuote) ?></th>
+                <th scope="col" class="col date"><?= $escaper->escapeHtml($colDate) ?></th>
+                <th scope="col" class="col status"><?= $escaper->escapeHtml($colStatus) ?></th>
+                <th scope="col" class="col total"><?= $escaper->escapeHtml($colTotal) ?></th>
+                <th scope="col" class="col date"><?= $escaper->escapeHtml($colValid) ?></th>
+                <th scope="col" class="col actions">
+                    <span class="sr-only"><?= $escaper->escapeHtml(__('View quote')) ?></span>
+                </th>
+            </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($quotesPage['rows'] as $row): ?>
+            <tr>
+                <td data-th="<?= $escaper->escapeHtmlAttr($colQuote) ?>" class="col id">
+                    <?= $escaper->escapeHtml($row['number']) ?>
+                </td>
+                <td data-th="<?= $escaper->escapeHtmlAttr($colDate) ?>" class="col date">
+                    <?= $escaper->escapeHtml($block->formatCreated($row['createdAt'])) ?>
+                </td>
+                <td data-th="<?= $escaper->escapeHtmlAttr($colStatus) ?>" class="col status">
+                    <?= $escaper->escapeHtml($block->stateLabel($row['state'])) ?>
+                </td>
+                <td data-th="<?= $escaper->escapeHtmlAttr($colTotal) ?>" class="col total">
+                    <?= $escaper->escapeHtml($row['total']) ?>
+                </td>
+                <td data-th="<?= $escaper->escapeHtmlAttr($colValid) ?>" class="col date">
+                    <?= $escaper->escapeHtml($block->formatDay($row['expiresAt'])) ?>
+                </td>
+                <td class="col actions">
+                    <?php if ($row['url'] !== ''): ?>
+                        <?php $viewLabel = $row['linkKind'] === 'sign_in' ? __('Sign in to view') : __('View quote'); ?>
+                        <a class="action view" href="<?= $escaper->escapeUrl($row['url']) ?>"
+                           target="_blank" rel="noopener noreferrer">
+                            <span><?= $escaper->escapeHtml($viewLabel) ?></span>
+                        </a>
+                    <?php endif; ?>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</div>
+<?php if ($cursor !== '' || $quotesPage['nextCursor'] !== ''): ?>
+    <div class="actions-toolbar tackquote-my-quotes__pager">
+        <?php if ($cursor !== ''): ?>
+            <a class="action previous" href="<?= $escaper->escapeUrl($block->getNewestUrl()) ?>">
+                <span><?= $escaper->escapeHtml(__('Newest quotes')) ?></span>
+            </a>
+        <?php endif; ?>
+        <?php if ($quotesPage['nextCursor'] !== ''): ?>
+            <a class="action next" href="<?= $escaper->escapeUrl($block->getOlderUrl($quotesPage['nextCursor'])) ?>">
+                <span><?= $escaper->escapeHtml(__('Older quotes')) ?></span>
+            </a>
+        <?php endif; ?>
+    </div>
+<?php endif; ?>
