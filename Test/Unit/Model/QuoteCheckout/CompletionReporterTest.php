@@ -100,6 +100,64 @@ class CompletionReporterTest extends TestCase
         );
     }
 
+    public function testTheReportCarriesTheOrderMoneyInOrderCurrency(): void
+    {
+        $order = $this->order([$this->marker(), $this->marker()]);
+        $order->method('getGrandTotal')->willReturn(1917.6);
+        $order->method('getTotalPaid')->willReturn(1917.6);
+        $order->method('getSubtotal')->willReturn(2022.0);
+        $order->method('getDiscountAmount')->willReturn(-404.4);
+        $order->method('getOrderCurrencyCode')->willReturn('usd');
+        self::assertTrue($this->reporter()->report($order));
+        $body = $this->sent[0][0];
+        self::assertSame('1917.6000', $body['grandTotal']);
+        self::assertSame('1917.6000', $body['totalPaid']);
+        self::assertSame('1617.6000', $body['goodsSubtotal']);
+        self::assertSame(2, $body['lineCount']);
+        self::assertSame('USD', $body['currency']);
+        // The mocked items carry no SKU: they are not order lines, so none are listed.
+        self::assertSame([], $body['lines']);
+    }
+
+    public function testTheReportListsTheParentLinesSkuAndQuantity(): void
+    {
+        $parent = $this->createMock(OrderItem::class);
+        $parent->method('getAdditionalData')->willReturn($this->marker());
+        $parent->method('getSku')->willReturn('WS12-M');
+        $parent->method('getQtyOrdered')->willReturn(2.0);
+        $parent->method('getParentItemId')->willReturn(null);
+        $child = $this->createMock(OrderItem::class);
+        $child->method('getAdditionalData')->willReturn(null);
+        $child->method('getSku')->willReturn('WS12-M');
+        $child->method('getQtyOrdered')->willReturn(2.0);
+        $child->method('getParentItemId')->willReturn(5);
+        $payment = $this->createMock(OrderPaymentInterface::class);
+        $payment->method('getMethod')->willReturn('checkmo');
+        $order = $this->createMock(Order::class);
+        $order->method('getItems')->willReturn([$parent, $child]);
+        $order->method('getEntityId')->willReturn(901);
+        $order->method('getIncrementId')->willReturn('000000901');
+        $order->method('getState')->willReturn('processing');
+        $order->method('getPayment')->willReturn($payment);
+        $order->method('getGrandTotal')->willReturn(50.0);
+        $order->method('getTotalPaid')->willReturn(50.0);
+        $order->method('getSubtotal')->willReturn(44.0);
+        $order->method('getOrderCurrencyCode')->willReturn('USD');
+        self::assertTrue($this->reporter()->report($order));
+        self::assertSame([['sku' => 'WS12-M', 'qty' => 2.0]], $this->sent[0][0]['lines']);
+    }
+
+    public function testNoCurrencyMeansNoMoneyFields(): void
+    {
+        $order = $this->order([$this->marker()]);
+        $order->method('getGrandTotal')->willReturn(100.0);
+        $order->method('getSubtotal')->willReturn(100.0);
+        $order->method('getOrderCurrencyCode')->willReturn(null);
+        self::assertTrue($this->reporter()->report($order));
+        self::assertArrayNotHasKey('grandTotal', $this->sent[0][0]);
+        self::assertArrayNotHasKey('currency', $this->sent[0][0]);
+    }
+
     public function testTheSameOrderIsReportedTheSameWayEveryTime(): void
     {
         // The server is idempotent on (reference, order): a repeat is harmless only if the
