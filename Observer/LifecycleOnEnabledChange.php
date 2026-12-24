@@ -71,7 +71,7 @@ class LifecycleOnEnabledChange implements ObserverInterface
             if ($now === $last || $this->config->getApiKey() === '') {
                 return;
             }
-            if (!$this->capabilities->supports(self::CAPABILITY, null, true)) {
+            if (!self::serverTakesLifecycle($this->config, $this->client, $this->capabilities)) {
                 return;
             }
             if ($this->client->notifyLifecycle($now)) {
@@ -81,5 +81,30 @@ class LifecycleOnEnabledChange implements ObserverInterface
             // A lifecycle notice must never fail a settings save.
             return;
         }
+    }
+
+    /**
+     * Whether TackQuote's ping lists `lifecycle`.
+     *
+     * ServerCapabilities answers [] for a store whose module is switched off
+     * (Config::isConfigured() needs isEnabled()), and switching it off is exactly when
+     * `deactivated` must go out. So while the module is off, the ping is read here
+     * directly (3 s GET, Client::getCapabilities() needs only the API key); while it is
+     * on, the cached list is used.
+     *
+     * @param Config $config
+     * @param Client $client
+     * @param ServerCapabilities $capabilities
+     * @return bool
+     */
+    public static function serverTakesLifecycle(Config $config, Client $client, ServerCapabilities $capabilities): bool
+    {
+        if ($config->isEnabled()) {
+            return $capabilities->supports(self::CAPABILITY, null, true);
+        }
+        $answer = $client->getCapabilities();
+
+        return !empty($answer['ok'])
+            && in_array(self::CAPABILITY, (array) ($answer['capabilities'] ?? []), true);
     }
 }

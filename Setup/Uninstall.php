@@ -57,7 +57,7 @@ class Uninstall implements UninstallInterface
     {
         try {
             if ($this->config->getApiKey() !== ''
-                && $this->capabilities->supports(LifecycleOnEnabledChange::CAPABILITY, null, true)) {
+                && LifecycleOnEnabledChange::serverTakesLifecycle($this->config, $this->client, $this->capabilities)) {
                 $this->client->notifyLifecycle('uninstalled');
             }
         } catch (\Throwable $e) {
