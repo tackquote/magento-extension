@@ -21,5 +21,7 @@
     <event name="admin_system_config_changed_section_tackquote_quotes">
         <observer name="tackquote_flush_registration_config"
                   instance="TackQuote\Quotes\Observer\FlushRegistrationConfig"/>
+        <observer name="tackquote_lifecycle_on_enabled_change"
+                  instance="TackQuote\Quotes\Observer\LifecycleOnEnabledChange"/>
     </event>
 </config>

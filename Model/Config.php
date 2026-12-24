@@ -11,6 +11,7 @@ namespace TackQuote\Quotes\Model;
 
 use Magento\Store\Model\ScopeInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\CacheInterface;
 use Magento\Framework\Encryption\EncryptorInterface;
 
 class Config
@@ -107,13 +108,78 @@ class Config
     private $encryptor;
 
     /**
+     * Holds the revoked-key flag (lane n10 G5). Null in unit tests that build Config with
+     * two arguments: then no key is ever treated as revoked.
+     *
+     * @var CacheInterface|null
+     */
+    private $cache;
+
+    /** Cache key prefix of the revoked-key flag; the suffix is a hash of the key itself. */
+    private const REVOKED_CACHE_PREFIX = 'tackquote_key_revoked_';
+
+    /** A year: the flag lasts until a Test connection passes or another key is saved. */
+    private const REVOKED_CACHE_TTL = 31536000;
+
+    /**
      * @param ScopeConfigInterface $scopeConfig
      * @param EncryptorInterface $encryptor
+     * @param CacheInterface|null $cache
      */
-    public function __construct(ScopeConfigInterface $scopeConfig, EncryptorInterface $encryptor)
-    {
+    public function __construct(
+        ScopeConfigInterface $scopeConfig,
+        EncryptorInterface $encryptor,
+        ?CacheInterface $cache = null
+    ) {
         $this->scopeConfig = $scopeConfig;
         $this->encryptor = $encryptor;
+        $this->cache = $cache;
+    }
+
+    /**
+     * Whether TackQuote refused this scope's API key (a 401 with `code: api_key_invalid`).
+     * Keyed by a hash of the key, so a newly saved key starts clean.
+     *
+     * @param int|null $storeId
+     * @return bool
+     */
+    public function isKeyRevoked(?int $storeId = null): bool
+    {
+        $key = $this->getApiKey($storeId);
+
+        return $this->cache !== null && $key !== ''
+            && (string) $this->cache->load(self::revokedCacheKey($key)) === '1';
+    }
+
+    /**
+     * @param string $apiKey
+     * @return void
+     */
+    public function markKeyRevoked(string $apiKey): void
+    {
+        if ($this->cache !== null && $apiKey !== '') {
+            $this->cache->save('1', self::revokedCacheKey($apiKey), [], self::REVOKED_CACHE_TTL);
+        }
+    }
+
+    /**
+     * @param string $apiKey
+     * @return void
+     */
+    public function clearKeyRevoked(string $apiKey): void
+    {
+        if ($this->cache !== null && $apiKey !== '') {
+            $this->cache->remove(self::revokedCacheKey($apiKey));
+        }
+    }
+
+    /**
+     * @param string $apiKey
+     * @return string
+     */
+    private static function revokedCacheKey(string $apiKey): string
+    {
+        return self::REVOKED_CACHE_PREFIX . substr(hash('sha256', $apiKey), 0, 16);
     }
 
     /**
@@ -262,7 +328,8 @@ class Config
      */
     public function isButtonEnabled(?int $storeId = null): bool
     {
-        return $this->isConfigured($storeId) && (bool) $this->scopeConfig->isSetFlag(
+        // Lane n10 G5: a key TackQuote refused hides the button until Test connection passes.
+        return $this->isConfigured($storeId) && !$this->isKeyRevoked($storeId) && (bool) $this->scopeConfig->isSetFlag(
             self::XML_PATH_SHOW_BUTTON,
             ScopeInterface::SCOPE_STORE,
             $storeId
@@ -299,7 +366,7 @@ class Config
      */
     public function isAddToQuoteEnabled(?int $storeId = null): bool
     {
-        return $this->isConfigured($storeId) && (bool) $this->scopeConfig->isSetFlag(
+        return $this->isConfigured($storeId) && !$this->isKeyRevoked($storeId) && (bool) $this->scopeConfig->isSetFlag(
             self::XML_PATH_SHOW_ADD_TO_QUOTE,
             ScopeInterface::SCOPE_STORE,
             $storeId

@@ -1212,6 +1212,20 @@ such a line.
 **Not cached.** The landing page's notice block is `cacheable="false"`; a successful link is a
 redirect. The token is never put in a redirect target or a log line.
 
+## Shopper errors, revoked keys and lifecycle notices (unreleased)
+
+- **Shopper errors.** A failed quote request shows one fixed translated line. TackQuote's
+  own message is shown only for 400 and 422, where it names the field to fix.
+- **Revoked key.** A `401` with `code: api_key_invalid` sets a cached flag (keyed by a
+  hash of the key) that hides the Request a Quote and Add to Quote buttons. A successful
+  Test connection clears it; a newly saved key starts clean.
+- **Lifecycle.** Turning **Enable TackQuote** on or off sends `activated` or
+  `deactivated`, and `bin/magento module:uninstall TackQuote_Quotes` sends `uninstalled`,
+  to `POST /integrations/magento/plugin-lifecycle` (3 s, only when TackQuote's ping lists
+  `lifecycle`). Magento has no hook for `module:enable` / `module:disable`, and a module
+  copied into `app/code` and deleted by hand runs no uninstall code: press **Disconnect**
+  first.
+
 ## Known limitations
 
 - **The cart-page button copies, it does not link.** "Request a quote for your cart" copies
