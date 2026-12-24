@@ -376,10 +376,19 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
                 $this->capabilities->forget($storeId);
             }
 
+            // Lane n10 G4: TackQuote's own text only for 400/422, where it names a field the
+            // shopper can fix (for example the seller's registration policy). Every other
+            // failure (no answer, 401, 403, 404, 5xx) is one fixed translated line, so a key,
+            // plan or server message never reaches a shopper.
+            $status = (int) ($response['status'] ?? 0);
+            if (($status === 400 || $status === 422) && (string) ($response['message'] ?? '') !== '') {
+                return $this->fail($result, 422, (string) $response['message']);
+            }
+
             return $this->fail(
                 $result,
                 502,
-                (string) ($response['message'] ?? __('Could not create the quote. Please try again.'))
+                (string) __('We could not send your quote request right now. Please try again later or contact the store.')
             );
         }
 

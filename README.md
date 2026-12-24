@@ -1212,6 +1212,20 @@ such a line.
 **Not cached.** The landing page's notice block is `cacheable="false"`; a successful link is a
 redirect. The token is never put in a redirect target or a log line.
 
+## Shopper errors, revoked keys and lifecycle notices (1.7.0)
+
+- **Shopper errors.** A failed quote request shows one fixed translated line. TackQuote's
+  own message is shown only for 400 and 422, where it names the field to fix.
+- **Revoked key.** A `401` with `code: api_key_invalid` sets a cached flag (keyed by a
+  hash of the key) that hides the Request a Quote and Add to Quote buttons. A successful
+  Test connection clears it; a newly saved key starts clean.
+- **Lifecycle.** Turning **Enable TackQuote** on or off sends `activated` or
+  `deactivated`, and `bin/magento module:uninstall TackQuote_Quotes` sends `uninstalled`,
+  to `POST /integrations/magento/plugin-lifecycle` (3 s, only when TackQuote's ping lists
+  `lifecycle`). Magento has no hook for `module:enable` / `module:disable`, and a module
+  copied into `app/code` and deleted by hand runs no uninstall code: press **Disconnect**
+  first.
+
 ## Known limitations
 
 - **The cart-page button copies, it does not link.** "Request a quote for your cart" copies
@@ -1761,6 +1775,22 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.7.0 (2026-12-24)
+
+- **Clearer errors for shoppers.** If a quote request fails, the shopper sees one plain,
+  translated line instead of a technical message. Only a message that names a field to fix
+  (for example a detail your buyer settings require) is shown as TackQuote wrote it.
+- **A refused key hides the buttons.** If TackQuote stops accepting this store's API key, the
+  Request a Quote and Add to Quote buttons hide until Test connection succeeds again, so
+  shoppers never meet a form that cannot send.
+- **TackQuote hears when you switch the module on or off, or uninstall it**, so your
+  TackQuote workspace shows the store's real state. Turning off *Enable TackQuote* sends the
+  notice too. If you installed the module by copying it into `app/code`, press **Disconnect**
+  before deleting it, because Magento runs no uninstall code for a copied module. A slow or
+  older TackQuote never holds up the action.
+- Run `bin/magento setup:upgrade` after updating, as for every release.
+- Details: [Shopper errors, revoked keys and lifecycle notices](#shopper-errors-revoked-keys-and-lifecycle-notices-170).
 
 ### 1.6.0 (2026-12-23)
 

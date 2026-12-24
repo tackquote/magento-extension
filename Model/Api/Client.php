@@ -34,6 +34,13 @@ class Client
     private const PATH_PING = '/integrations/magento/ping';
     private const PATH_REGISTRATION_CONFIG = '/integrations/magento/registration-config';
     private const PATH_QUOTE_REQUESTS = '/integrations/magento/quote-requests';
+    private const PATH_PLUGIN_LIFECYCLE = '/integrations/magento/plugin-lifecycle';
+
+    /** The events plugin-lifecycle accepts (lane n10 G2). */
+    public const LIFECYCLE_EVENTS = ['installed', 'activated', 'deactivated', 'uninstalled'];
+
+    /** Seconds a lifecycle notice may take: it must never hold up the admin. */
+    private const LIFECYCLE_TIMEOUT_SECONDS = 3;
 
     /**
      * Creating a quote is a WRITE the buyer is waiting on, and it cannot safely be cut
@@ -114,6 +121,9 @@ class Client
     {
         $result = $this->request('GET', self::PATH_PING, null, $storeId);
         if ($result['ok']) {
+            // Lane n10 G5: TackQuote accepts the key again, so the hidden buttons return.
+            $this->config->clearKeyRevoked($this->config->getApiKey($storeId));
+
             return ['ok' => true];
         }
 
@@ -146,6 +156,37 @@ class Client
             'ok' => true,
             'capabilities' => is_array($caps) ? array_values(array_filter($caps, 'is_string')) : [],
         ];
+    }
+
+    /**
+     * Tell TackQuote the module was turned on, off or removed (lane n10 G2):
+     * `POST /integrations/magento/plugin-lifecycle` with `{event, pluginVersion?}`, 3 s.
+     * Never throws (request() catches transport errors). Callers check the `lifecycle`
+     * capability first through Model\ServerCapabilities.
+     *
+     * @param string $event
+     * @param string $pluginVersion
+     * @param int|null $storeId
+     * @return bool
+     */
+    public function notifyLifecycle(string $event, string $pluginVersion = '', ?int $storeId = null): bool
+    {
+        if (!in_array($event, self::LIFECYCLE_EVENTS, true)) {
+            return false;
+        }
+        $body = ['event' => $event];
+        if ($pluginVersion !== '') {
+            $body['pluginVersion'] = $pluginVersion;
+        }
+
+        return (bool) $this->request(
+            'POST',
+            self::PATH_PLUGIN_LIFECYCLE,
+            $body,
+            $storeId,
+            '',
+            self::LIFECYCLE_TIMEOUT_SECONDS
+        )['ok'];
     }
 
     /**
@@ -229,7 +270,8 @@ class Client
         string $path,
         ?array $body,
         ?int $storeId,
-        string $idempotencyKey = ''
+        string $idempotencyKey = '',
+        ?int $timeoutSeconds = null
     ): array {
         $apiKey = $this->config->getApiKey($storeId);
         if ($apiKey === '') {
@@ -244,7 +286,7 @@ class Client
          * and cannot drift out of sync with the call sites.
          */
         $this->curl->setTimeout(
-            $method === 'GET' ? self::READ_TIMEOUT_SECONDS : self::WRITE_TIMEOUT_SECONDS
+            $timeoutSeconds ?? ($method === 'GET' ? self::READ_TIMEOUT_SECONDS : self::WRITE_TIMEOUT_SECONDS)
         );
         $this->curl->addHeader('Authorization', 'Bearer ' . $apiKey);
         $this->curl->addHeader('X-Api-Key', $apiKey);
@@ -314,8 +356,14 @@ class Client
              * tell "wrong key" from "missing field" from "TackQuote is down".
              */
             $this->logger->warning(sprintf('TackQuote API error %d: %s', $status, $message));
+            $code = is_array($decoded) && isset($decoded['code']) && is_string($decoded['code']) ? $decoded['code'] : '';
+            if ($status === 401 && $code === 'api_key_invalid') {
+                // Lane n10 G5: TackQuote revoked this key. Hide the storefront buttons until a
+                // Test connection succeeds or another key is saved.
+                $this->config->markKeyRevoked($apiKey);
+            }
 
-            return ['ok' => false, 'status' => $status, 'message' => $message];
+            return ['ok' => false, 'status' => $status, 'code' => $code, 'message' => $message];
         }
 
         return ['ok' => true, 'data' => is_array($decoded) ? $decoded : []];
