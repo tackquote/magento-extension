@@ -1212,7 +1212,7 @@ such a line.
 **Not cached.** The landing page's notice block is `cacheable="false"`; a successful link is a
 redirect. The token is never put in a redirect target or a log line.
 
-## Shopper errors, revoked keys and lifecycle notices (unreleased)
+## Shopper errors, revoked keys and lifecycle notices (1.7.0)
 
 - **Shopper errors.** A failed quote request shows one fixed translated line. TackQuote's
   own message is shown only for 400 and 422, where it names the field to fix.
@@ -1775,6 +1775,22 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.7.0 (2026-12-24)
+
+- **Clearer errors for shoppers.** If a quote request fails, the shopper sees one plain,
+  translated line instead of a technical message. Only a message that names a field to fix
+  (for example a detail your buyer settings require) is shown as TackQuote wrote it.
+- **A refused key hides the buttons.** If TackQuote stops accepting this store's API key, the
+  Request a Quote and Add to Quote buttons hide until Test connection succeeds again, so
+  shoppers never meet a form that cannot send.
+- **TackQuote hears when you switch the module on or off, or uninstall it**, so your
+  TackQuote workspace shows the store's real state. Turning off *Enable TackQuote* sends the
+  notice too. If you installed the module by copying it into `app/code`, press **Disconnect**
+  before deleting it, because Magento runs no uninstall code for a copied module. A slow or
+  older TackQuote never holds up the action.
+- Run `bin/magento setup:upgrade` after updating, as for every release.
+- Details: [Shopper errors, revoked keys and lifecycle notices](#shopper-errors-revoked-keys-and-lifecycle-notices-170).
 
 ### 1.6.0 (2026-12-23)
 
