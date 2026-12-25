@@ -130,7 +130,8 @@ class FieldRendererTest extends TestCase
             false
         );
 
-        self::assertStringNotContainsString('type="file"', $html);
+        // An <input> whose own type is file: since 1.8.0 every row also says data-tq-field-type="file".
+        self::assertDoesNotMatchRegularExpression('/<input\b[^>]*\stype="file"/', $html);
         self::assertStringContainsString('Sign in to your account to attach files.', $html);
     }
 
@@ -158,6 +159,40 @@ class FieldRendererTest extends TestCase
         self::assertStringNotContainsString(' required', substr($html, strpos($html, '<input')));
         self::assertStringContainsString('data-tq-show-if-field="eu"', $html);
         self::assertStringContainsString('data-tq-show-if-equals="true"', $html);
+    }
+
+    /**
+     * 1.8.0: `showWhen` travels as escaped JSON, wins over showIf, and drops the browser's
+     * `required` like any conditional field; seller text in a rule cannot leave the attribute.
+     */
+    public function testAShowWhenFieldCarriesItsRulesAsEscapedJson(): void
+    {
+        $rules = ['match' => 'any', 'rules' => [
+            ['field' => 'eu', 'op' => 'equals', 'value' => '"><script>alert(1)</script>\'&'],
+        ]];
+        $html = $this->renderer()->render($this->field([
+            'key' => 'vat',
+            'type' => 'text',
+            'label' => 'VAT',
+            'required' => true,
+            'showIf' => ['field' => 'eu', 'equals' => true],
+            'showWhen' => $rules,
+        ]));
+
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString(' required', substr($html, strpos($html, '<input')));
+        self::assertStringNotContainsString('data-tq-show-if-field', $html);
+        self::assertSame(1, preg_match('/data-tq-show-when="([^"]*)"/', $html, $attr));
+        self::assertFalse(strpbrk($attr[1], '<>"\''));
+        self::assertSame($rules, json_decode(html_entity_decode($attr[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), true));
+    }
+
+    public function testEveryRowSaysItsKeyAndType(): void
+    {
+        $html = $this->renderer()->render($this->field(['key' => 'qty', 'type' => 'number', 'label' => 'Qty']));
+
+        self::assertStringContainsString('data-tq-field="qty" data-tq-field-type="number"', $html);
+        self::assertStringNotContainsString('data-tq-show-', $html);
     }
 
     /**

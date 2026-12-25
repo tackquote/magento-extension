@@ -9,9 +9,11 @@
  * through Magento's Escaper: the definition is the seller's text, and a refilled value is
  * the shopper's.
  *
- * `showIf` is carried as `data-tq-show-if-field` / `data-tq-show-if-equals` for the
- * optional script; without it every field shows, and the server (and FormDefinition) drop
- * the answers of a hidden one.
+ * `showIf` is carried as `data-tq-show-if-field` / `data-tq-show-if-equals`, and (1.8.0)
+ * `showWhen` as JSON in `data-tq-show-when`; every field row says its key and type in
+ * `data-tq-field` / `data-tq-field-type`, which a rule naming it needs. The script
+ * `TackQuote_Quotes/js/form-conditions` hides a field while its condition fails; without it
+ * every field shows, and the server (and FormDefinition) drop the answers of a hidden one.
  *
  * Kept free of layout and templates so the output can be unit-tested directly.
  *
@@ -73,7 +75,8 @@ class FieldRenderer
         $type = (string) $field['type'];
         $id = 'tq-sf-' . preg_replace('/[^A-Za-z0-9_-]/', '', $key);
         $condition = $field['showIf'] ?? null;
-        $conditional = is_array($condition) && !empty($condition['field']);
+        $showWhen = $this->definition->hasShowWhen($field);
+        $conditional = $showWhen || (is_array($condition) && !empty($condition['field']));
         $classes = 'field tq-field tq-field-' . $type . (!empty($field['required']) ? ' required' : '');
         // A conditional field may be hidden, and a browser refuses to submit a hidden
         // `required` input. Its requirement is enforced on submit instead
@@ -83,8 +86,17 @@ class FieldRenderer
         }
         $required = !empty($field['required']);
 
-        $attrs = ' class="' . $this->escaper->escapeHtmlAttr($classes) . '"';
-        if ($conditional) {
+        $attrs = ' class="' . $this->escaper->escapeHtmlAttr($classes) . '"'
+            . ' data-tq-field="' . $this->escaper->escapeHtmlAttr($key) . '"'
+            . ' data-tq-field-type="' . $this->escaper->escapeHtmlAttr($type) . '"';
+        if ($showWhen) {
+            // The rules as JSON in one attribute. escapeHtmlAttr() is Adobe's documented escaper
+            // for "JSON inside an HTML attribute" (developer.adobe.com/commerce/php/development/
+            // security/cross-site-scripting): the seller's text in a rule stays data. showWhen
+            // wins over showIf, as on the server, so showIf is not written.
+            $json = (string) json_encode($field['showWhen'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            $attrs .= ' data-tq-show-when="' . $this->escaper->escapeHtmlAttr($json) . '"';
+        } elseif ($conditional) {
             $equals = $condition['equals'] ?? '';
             $attrs .= ' data-tq-show-if-field="' . $this->escaper->escapeHtmlAttr((string) $condition['field']) . '"'
                 . ' data-tq-show-if-equals="'
