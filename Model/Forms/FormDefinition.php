@@ -5,7 +5,7 @@
  * The definition comes from `GET /storefront/v1/wholesale-signup[/<slug>]`
  * (tack WholesaleFormsService::getPublic): `{name, description, fields, successMessage}`.
  * Each field is `{key, type, label, required?, options?, placeholder?, help?, showIf?,
- * accept?, maxSizeMb?}`. The server validates every answer again (wholesale-form-schema.ts);
+ * showWhen?, accept?, maxSizeMb?}`. The server validates every answer again (wholesale-form-schema.ts);
  * this class mirrors what can be checked here so the shopper hears about a missing answer
  * before anything is sent. It is a port of the WooCommerce plugin's
  * Tack_Storefront_Forms::collect_answers()/coerce_answer()/is_shown(), so the two stores
@@ -48,6 +48,21 @@ class FormDefinition
 
     /** Field keys the server accepts (the upload route's own pattern). */
     private const KEY_PATTERN = '/^[A-Za-z][A-Za-z0-9_-]{0,63}$/';
+
+    /**
+     * @var ShowWhen
+     */
+    private $showWhen;
+
+    /**
+     * @param ShowWhen|null $showWhen The `showWhen` evaluator (1.8.0); stateless, so a
+     *                                caller that predates it (tests, `new FormDefinition()`)
+     *                                gets one of its own.
+     */
+    public function __construct(?ShowWhen $showWhen = null)
+    {
+        $this->showWhen = $showWhen ?? new ShowWhen();
+    }
 
     /**
      * The form, normalised: only fields with a usable key and type survive.
@@ -206,7 +221,7 @@ class FormDefinition
      * Turn posted values into the answers the server validates.
      *
      * A required, shown field must be answered; nothing may exceed the length caps; hidden
-     * (`showIf`) fields are dropped the way the server drops them. File fields are skipped
+     * (`showIf` / `showWhen`) fields are dropped the way the server drops them. File fields are skipped
      * here: they are posted separately and checked by pickFiles().
      *
      * @param array[] $fields Normalised fields.
@@ -298,20 +313,85 @@ class FormDefinition
     }
 
     /**
+     * Whether a field carries a `showWhen` that is set (1.8.0): its rules then decide whether
+     * it shows, and win over any `showIf`, as on the server.
+     *
+     * @param array $field
+     * @return bool
+     */
+    public function hasShowWhen(array $field): bool
+    {
+        return $this->showWhen->isSet($field['showWhen'] ?? null);
+    }
+
+    /**
      * Whether a conditional field is shown for the answers collected so far.
      *
-     * Mirrors `isFieldShown()` on the server: the controlling field must itself be shown,
-     * and its value must equal the condition (checkboxes compare booleans, everything else
-     * trimmed strings). Conditions only look backwards.
+     * Mirrors the server (TackQuote form-conditions.ts `visibilityFor()`):
+     *  - `showWhen` (1.8.0), when set: its rules decide, through ShowWhen. A rule may only
+     *    name a field ABOVE this one (`$byKey` is in form order) that is itself shown; any
+     *    other rule is false. Its value is the answer collected for that field.
+     *  - otherwise `showIf`, exactly as before: the controlling field must itself be shown,
+     *    and its value must equal the condition (checkboxes compare booleans, everything else
+     *    trimmed strings). Conditions only look backwards.
+     *  - neither: shown.
+     *
+     * @param array $field
+     * @param array<string,array> $byKey Every field keyed by key, in form order.
+     * @param array $values
+     * @param int $depth Recursion guard (showIf chains).
+     * @return bool
+     */
+    public function isShown(array $field, array $byKey, array $values, int $depth = 0): bool
+    {
+        $memo = [];
+
+        return $this->shownIn($field, $byKey, $values, $depth, $memo);
+    }
+
+    /**
+     * isShown() with one memo per call, so a `showWhen` field named by many rules below it is
+     * decided once (a walk without it is exponential in the form's depth).
      *
      * @param array $field
      * @param array<string,array> $byKey
      * @param array $values
      * @param int $depth
+     * @param array<string,bool> $memo `showWhen` results by field key.
      * @return bool
      */
-    public function isShown(array $field, array $byKey, array $values, int $depth = 0): bool
+    private function shownIn(array $field, array $byKey, array $values, int $depth, array &$memo): bool
     {
+        $showWhen = $field['showWhen'] ?? null;
+        if ($this->showWhen->isSet($showWhen)) {
+            $key = isset($field['key']) ? (string) $field['key'] : '';
+            if (array_key_exists($key, $memo)) {
+                return $memo[$key];
+            }
+            // Written first, so a hand-edited self-reference reads as hidden, never loops.
+            $memo[$key] = false;
+            $position = array_flip(array_map('strval', array_keys($byKey)));
+            $at = $position[$key] ?? -1;
+            $lookup = function (string $name) use ($byKey, $values, $position, $at, $depth, &$memo): ?array {
+                // Only a field ABOVE this one may decide it, and only while it is shown.
+                if (!isset($position[$name], $byKey[$name]) || $position[$name] >= $at) {
+                    return null;
+                }
+                $controller = $byKey[$name];
+                if (!is_array($controller) || !$this->shownIn($controller, $byKey, $values, $depth + 1, $memo)) {
+                    return null;
+                }
+
+                return [
+                    'type' => isset($controller['type']) ? (string) $controller['type'] : '',
+                    'value' => array_key_exists($name, $values) ? $values[$name] : null,
+                ];
+            };
+            $memo[$key] = $this->showWhen->groupHolds($showWhen, $lookup);
+
+            return $memo[$key];
+        }
+
         $condition = $field['showIf'] ?? null;
         if (!is_array($condition) || empty($condition['field'])) {
             return true;
@@ -320,7 +400,7 @@ class FormDefinition
             return false;
         }
         $controller = (string) $condition['field'];
-        if (!isset($byKey[$controller]) || !$this->isShown($byKey[$controller], $byKey, $values, $depth + 1)) {
+        if (!isset($byKey[$controller]) || !$this->shownIn($byKey[$controller], $byKey, $values, $depth + 1, $memo)) {
             return false;
         }
         $current = array_key_exists($controller, $values) ? $values[$controller] : null;

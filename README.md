@@ -906,6 +906,20 @@ method under *Pay on Net Terms (checkout)*:
   refuses; but for a seller west of UTC, UTC's today can already be the seller's tomorrow, and
   the field then blocks the seller's own today. The module cannot correct this without the
   seller's zone, so it keeps the old behaviour rather than guess.
+
+  **Conditional fields (1.8.0).** A field you set to show only when other answers match
+  (`showWhen` in the form definition: all or any of up to ten rules, one nested group;
+  equals, not_equals, contains, any_of, empty, not_empty, gt, lt) is decided exactly as
+  TackQuote decides it (`form-conditions.ts`): a rule may only name a field above, a rule on a
+  hidden field is false, text compares trimmed and `contains` ignores letter case. On submit
+  `Model/Forms/FormDefinition.php` (through `Model/Forms/ShowWhen.php`) drops a hidden field's
+  answer and never requires it; in the browser `view/frontend/web/js/form-conditions.js` hides
+  the field while its rules fail. The older one-rule `showIf` is decided as before, and now
+  also hides in the browser (until 1.8.0 every conditional field stayed visible and only the
+  server dropped its answer). A field with both keeps `showWhen`, as on the server. A
+  TackQuote server that sends no `showWhen` gives the same form as 1.7.0.
+  `Test/Unit/Model/Forms/_files/show-when-parity.json` holds 436 cases computed by
+  TackQuote's evaluator, run through the PHP and the script.
 - **Net terms tab** (My Account). The customer's approved terms, credit limit and available
   credit, a "being reviewed" or "not approved" notice, or the application form (legal name,
   phone, tax ID, billing address, requested limit and terms, three trade references, notes).
@@ -1642,7 +1656,8 @@ magento-extension/                              (repository root)
 ├── Model/Forms/AccountIdentity.php            Email + Magento customer id + install id, as sent
 ├── Model/Forms/IdentityResolver.php           Builds it from the session/quote customer
 ├── Model/Forms/AccountApiClient.php           /storefront/v1 account routes (X-Api-Key only)
-├── Model/Forms/FormDefinition.php             Wholesale form: normalise, answers, showIf, files
+├── Model/Forms/FormDefinition.php             Wholesale form: normalise, answers, showIf/showWhen, files
+├── Model/Forms/ShowWhen.php                   showWhen rules, as TackQuote's form-conditions.ts
 ├── Model/Forms/FieldRenderer.php              One form field as escaped HTML (every type)
 ├── Model/Forms/WholesaleFormSource.php        Cached form definition (5 min / 60 s)
 ├── Model/Forms/ApplicationStatus.php          none/pending/approved/declined, fail closed
@@ -1760,6 +1775,7 @@ magento-extension/                              (repository root)
 │   ├── web/js/cart-seed.js                     Cart items -> quote-list rows (pure; Test/Js)
 │   ├── web/js/buyer-prefill.js                 When to reload the prefill section (Test/Js)
 │   ├── web/js/seller-calendar.js               Seller's-today min + hint on date fields (Test/Js)
+│   ├── web/js/form-conditions.js               Hides showIf/showWhen fields as TackQuote decides (Test/Js)
 │   ├── web/js/b2b-display.js                   Fills the B2B placeholder (text only)
 │   └── web/css/source/_module.less             Storefront styles (LESS, theme variables)
 └── view/adminhtml/
@@ -1775,6 +1791,19 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.8.0 (2026-12-25)
+
+- **Conditional fields that match TackQuote.** Fields in your wholesale application form can
+  now show or hide by richer rules (all or any of several conditions: is, is not, contains,
+  is one of, is empty, greater than, less than), decided exactly as TackQuote decides them. A
+  hidden field is never required and its answer is not sent. In the browser the field now
+  hides while its rules fail; fields with the older single condition hide too, where until now
+  they stayed visible.
+- Forms without such rules work exactly as before.
+- Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
+  as for every release (the form has a new script).
+- Details: [Wholesale and net terms](#wholesale-and-net-terms-signed-in-customers).
 
 ### 1.7.0 (2026-12-24)
 
