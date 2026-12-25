@@ -313,8 +313,9 @@ class FormDefinition
     }
 
     /**
-     * Whether a field carries a `showWhen` that is set (1.8.0): its rules then decide whether
-     * it shows, and win over any `showIf`, as on the server.
+     * Whether a field carries a set `showWhen` (1.8.0).
+     *
+     * Its rules then decide whether it shows, and win over any `showIf`, as on the server.
      *
      * @param array $field
      * @return bool
@@ -350,8 +351,10 @@ class FormDefinition
     }
 
     /**
-     * isShown() with one memo per call, so a `showWhen` field named by many rules below it is
-     * decided once (a walk without it is exponential in the form's depth).
+     * The isShown() decision, with one memo per call.
+     *
+     * A `showWhen` field named by many rules below it is then decided once (a walk without
+     * the memo is exponential in the form's depth).
      *
      * @param array $field
      * @param array<string,array> $byKey

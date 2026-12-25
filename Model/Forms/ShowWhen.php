@@ -270,8 +270,9 @@ class ShowWhen
     }
 
     /**
-     * A number, or null (form-conditions.ts asNumber()): a JSON number, or a string that is a
-     * plain number once trimmed. A boolean is not a number.
+     * A number, or null (form-conditions.ts asNumber()).
+     *
+     * A JSON number, or a string that is a plain number once trimmed. A boolean is not a number.
      *
      * @param mixed $value
      * @return float|null

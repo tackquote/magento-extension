@@ -130,7 +130,8 @@ class FieldRendererTest extends TestCase
             false
         );
 
-        self::assertStringNotContainsString('type="file"', $html);
+        // An <input> whose own type is file: since 1.8.0 every row also says data-tq-field-type="file".
+        self::assertDoesNotMatchRegularExpression('/<input\b[^>]*\stype="file"/', $html);
         self::assertStringContainsString('Sign in to your account to attach files.', $html);
     }
 
