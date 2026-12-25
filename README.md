@@ -1800,6 +1800,8 @@ magento-extension/                              (repository root)
   hidden field is never required and its answer is not sent. In the browser the field now
   hides while its rules fail; fields with the older single condition hide too, where until now
   they stayed visible.
+- Conditional questions now hide in the browser until their condition is met, matching the
+  server.
 - Forms without such rules work exactly as before.
 - Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
   as for every release (the form has a new script).
