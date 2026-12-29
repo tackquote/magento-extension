@@ -410,7 +410,9 @@ the admin.
   missing a phrase, has one en_US does not, repeats a phrase, leaves one empty, or changes a
   placeholder (`%1`) or HTML tag; and when a `__()`, `$t()` or Knockout `i18n:` literal, a
   `system.xml` label or group description, or a menu or ACL title is missing from
-  `en_US.csv`.
+  `en_US.csv`. That test runs only inside a Magento installation, so its catalogue half
+  (same phrases as en_US, nothing empty, every `%1` placeholder and HTML tag kept) is also
+  `Test/Js/i18n-catalogue.test.js`, which CI runs on every push.
 
 ## The TackQuote endpoints this module calls
 
