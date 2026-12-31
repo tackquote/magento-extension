@@ -26,6 +26,7 @@ use TackQuote\Quotes\Model\Enforce\Eligibility;
 use TackQuote\Quotes\Model\Enforce\PriceEnforcementSwitch;
 use TackQuote\Quotes\Model\Enforce\PriceResolver;
 use TackQuote\Quotes\Model\QuoteOnlyMode;
+use TackQuote\Quotes\Model\ServerCapabilities;
 use TackQuote\Quotes\Plugin\Quote\AccountPriceSubmitPlugin;
 
 /**
@@ -120,12 +121,20 @@ class AccountPriceSubmitPluginTest extends TestCase
         $switch->method('isOn')->willReturn(true);
 
         $quoteOnly = $this->createMock(QuoteOnlyMode::class);
-        $build = function () use ($eligibility, $switch, $quoteOnly, $client, $cache): CustomPriceApplier {
+        $capabilities = $this->createMock(ServerCapabilities::class);
+        $build = function () use (
+            $eligibility,
+            $switch,
+            $quoteOnly,
+            $client,
+            $cache,
+            $capabilities
+        ): CustomPriceApplier {
             return new CustomPriceApplier(
                 $eligibility,
                 $switch,
                 $quoteOnly,
-                new PriceResolver($client, new AnswerMapper(), $cache, new Json()),
+                new PriceResolver($client, new AnswerMapper(), $cache, new Json(), $capabilities),
                 new Json()
             );
         };

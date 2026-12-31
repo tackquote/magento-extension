@@ -98,6 +98,38 @@ class AnswerMapper
     }
 
     /**
+     * The chargeable unit prices in a `/storefront-pricing/cart` answer, keyed by SKU.
+     *
+     * That route says which prices are the buyer's own (`accountPrice`, the server's
+     * isAccountPrice(): a price book or a pricing rule) and withholds a price in another
+     * currency, so neither has to be worked out here. Anything unmarked keeps Magento's price.
+     *
+     * @param mixed $answer Decoded response.
+     * @return array<string|int, float> PHP turns a numeric SKU used as a key into an int.
+     */
+    public function cartPrices($answer): array
+    {
+        if (!is_array($answer) || ($answer['buyerMatched'] ?? null) !== true
+            || !is_array($answer['items'] ?? null)
+        ) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($answer['items'] as $line) {
+            if (!is_array($line) || ($line['accountPrice'] ?? null) !== true || !is_string($line['sku'] ?? null)) {
+                continue;
+            }
+            $unit = $this->money($line['unitPrice'] ?? null);
+            if ($unit !== null) {
+                $out[$line['sku']] = $unit;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Currency verdict of a wholesale-price answer.
      *
      * What a `/storefront/v1/wholesale-price` answer, asked in $cartCurrency, says about the

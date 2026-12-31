@@ -48,6 +48,12 @@ class ServerCapabilities
     /** Quote-request files: `/storefront/v1/quote-upload` + `uploadIds` on the request. */
     public const ATTACHMENTS = 'attachments';
 
+    /** `POST /storefront-pricing/cart`: one call for the whole cart, a product's options together. */
+    public const CART_OPTION_PRICES = 'cart_option_prices';
+
+    /** `POST /storefront-pricing/option-grid`: the size grid's layout, rules and prices. */
+    public const OPTION_GRID = 'option_grid';
+
     /** What state() answers: a list is cached, nothing has been asked yet, the last ask failed. */
     public const STATE_OK = 'ok';
     public const STATE_WAITING = 'waiting';

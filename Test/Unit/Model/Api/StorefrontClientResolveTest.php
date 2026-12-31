@@ -228,6 +228,34 @@ class StorefrontClientResolveTest extends TestCase
         self::assertFalse($this->client()->resolvePricing(self::lines(1), self::EMAIL)['ok']);
     }
 
+    public function testTheWholeCartNamesItsCurrencyAndTakesFiveHundredProducts(): void
+    {
+        $this->respond(200, '{"buyerMatched":true,"items":[]}');
+
+        self::assertTrue($this->client()->cartPricing(self::lines(500), self::EMAIL, 'EUR')['ok']);
+        self::assertStringEndsWith('/storefront-pricing/cart', $this->urls[0]);
+        $body = json_decode($this->posted[0], true);
+        self::assertSame(['buyerEmail', 'currency', 'items'], array_keys($body), 'an unknown field is a 400');
+        self::assertSame('EUR', $body['currency']);
+        self::assertCount(500, $body['items']);
+
+        self::assertFalse($this->client()->cartPricing(self::lines(501), self::EMAIL, 'EUR')['ok']);
+        self::assertFalse($this->client()->cartPricing(self::lines(1), self::EMAIL, '')['ok']);
+        self::assertFalse($this->client()->cartPricing(self::lines(1), ' ', 'EUR')['ok']);
+        self::assertCount(1, $this->posted);
+    }
+
+    public function testTheGridBodyGoesOutAsItWasBuilt(): void
+    {
+        $this->respond(200, '{"status":"none"}');
+
+        $answer = $this->client()->optionGrid(['variants' => [['id' => '7']]]);
+
+        self::assertSame(['status' => 'none'], $answer['data']);
+        self::assertStringEndsWith('/storefront-pricing/option-grid', $this->urls[0]);
+        self::assertSame('{"variants":[{"id":"7"}]}', $this->posted[0]);
+    }
+
     public function testTheLogNeverCarriesTheKeyTheEmailOrASku(): void
     {
         $this->respond(500, 'oops');

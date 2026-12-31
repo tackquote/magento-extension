@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Model\Api\StorefrontClient;
 use TackQuote\Quotes\Model\Enforce\AnswerMapper;
 use TackQuote\Quotes\Model\Enforce\PriceResolver;
+use TackQuote\Quotes\Model\ServerCapabilities;
 
 /**
  * @covers \TackQuote\Quotes\Model\Enforce\PriceResolver
@@ -95,7 +96,14 @@ class PriceResolverTest extends TestCase
 
     private function resolver(): PriceResolver
     {
-        return new PriceResolver($this->client, new AnswerMapper(), $this->cache(), new Json());
+        // An older server: it lists nothing, and every line is priced on its own quantity.
+        return new PriceResolver(
+            $this->client,
+            new AnswerMapper(),
+            $this->cache(),
+            new Json(),
+            $this->createMock(ServerCapabilities::class)
+        );
     }
 
     public function testEveryLineGoesOutInOneRequestAtItsOwnQuantityAndDuplicatesOnce(): void
