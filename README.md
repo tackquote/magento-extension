@@ -927,7 +927,8 @@ method under *Pay on Net Terms (checkout)*:
   phone, tax ID, billing address, requested limit and terms, three trade references, notes).
 - **Pay on net terms** (checkout). An offline payment method offered only to a signed-in
   customer whose TackQuote net terms line is active, in the order's currency, with available
-  credit (or, when TackQuote does not report it, the limit) covering the order total. It is
+  credit (or, when TackQuote does not report it, the limit) covering the order total, or with
+  no credit limit at all (since 1.8.1). It is
   checked again, live, when the order is placed. The order is placed as *Pending*, with the
   terms ("Net 30") and the optional PO number on the payment, shown on the order page and
   read by TackQuote when it pulls the order. Never offered in admin order creation.
@@ -1793,6 +1794,17 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.8.1 (2026-12-31)
+
+- **Net terms for buyers with no credit limit.** When a buyer's net terms in TackQuote have no
+  credit limit, "Pay on net terms" is now offered at checkout. Before, it stayed hidden for
+  them. A limit of 0 still means no credit, and an older TackQuote answer is read as before.
+- **Better translations.** Wording fixes in German, Spanish, French, Italian, Japanese, Dutch
+  and Brazilian Portuguese.
+- Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
+  as for every release.
+- Details: [Wholesale and net terms](#wholesale-and-net-terms-signed-in-customers).
 
 ### 1.8.0 (2026-12-25)
 
