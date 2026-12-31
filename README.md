@@ -1094,25 +1094,31 @@ are declared in `etc/frontend/di.xml` and the three Web API areas only).
 
 ### Order limits
 
-- **Which.** The quantity bound the product page's notice states (the first `product_qty` or
-  `per_product_qty` rule with a minimum or maximum) and, when the order is placed, every
-  `order_total` rule in the cart's currency or with no currency, compared with the order's
-  grand total. TackQuote sends no quantity step, so none is enforced.
+- **Which.** Every `product_qty` and `per_product_qty` rule TackQuote names for the cart
+  (`cartRules` in the `order-limits` answer, the rules of the customer's company included; an
+  older TackQuote sends none, then the one bound the product page's notice states) and, when the
+  order is placed, every `order_total` rule in the cart's currency or with no currency, compared
+  with the order's grand total. TackQuote sends no quantity step, so none is enforced.
 - **When.** Adding to the cart (`Quote::addProduct()`), the cart page's update and the mini
   cart's quantity change (`Cart::updateItems()`), the Web API's quantity change
   (`CartItemRepositoryInterface::save()`), and order placement (`QuoteManagement::submit()`,
   which catches every other path). Quantities are summed per SKU across the cart's lines.
+- **A rule on a whole product** counts all its sizes and colors together, as on a quote, with
+  one message: at least 3 is met by 2 S and 2 M, at most 10 refuses 6 S and 6 M. A rule on one
+  SKU stays on that SKU. The product's minimum does not refuse adding a single size; changing a
+  quantity and placing the order check it.
 - **Wording.** "<Product>: <the notice's own sentence>" and then only what is true of the
   cart. A refused add or quantity change leaves the cart as it was, so it says what was
   attempted: "Widget: Order between 2 and 10 units of this product. You tried to add 1." (or
   "You have 4 in your cart and tried to add 20.", or "You asked for 60." for a quantity
-  change). Only the order submit, where the cart really holds it, says "You have 60 in your
+  change, "With this change you would have 11 in your cart." when several sizes are counted). Only the order submit, where the cart really holds it, says "You have 60 in your
   cart."
 - **A new cart is checked too.** The first product added to a brand-new cart is checked like
   every other add, in the currency Magento is about to give the cart (the store's current
   currency).
 - **Failure refuses nothing**: if TackQuote cannot be reached, the cart is not limited
-  (the WooCommerce plugin's rule), and each unchecked SKU is logged at WARNING in
+  (the WooCommerce plugin's rule). With one size's answer missing, a whole product's minimum is
+  not enforced; a maximum the known sizes already pass still is. Each unchecked SKU is logged at WARNING in
   `var/log/system.log` with the SKU and the reason (for example "TackQuote answered HTTP
   503"). An empty cache is not a failure: it
   is filled by asking TackQuote before the cart change is decided. Answers are cached for 60
@@ -1864,6 +1870,10 @@ magento-extension/                              (repository root)
   product now count together toward your quantity discounts, and products with options are charged
   the account price in the cart. Prices from your TackQuote pricing rules are charged too, not only
   price book prices.
+- **Order limits on a whole product.** A minimum or maximum set on a product is checked on all its
+  sizes and colors together, in the cart and when the order is placed, with one message. Every
+  quantity rule that applies is checked, and rules for the customer's company too. Needs a current
+  TackQuote; with an older one the cart checks as before.
 - **When TackQuote cannot be reached at checkout.** The account price confirmed in the last
   5 minutes is used. Without one, a customer who had seen an account price is asked to review the
   cart before ordering, instead of being charged the store's price without notice.

@@ -439,6 +439,7 @@
 "You tried to add %1.","Ha provato ad aggiungerne %1."
 "You have %1 in your cart and tried to add %2.","Nel carrello ne ha %1 e ha provato ad aggiungerne %2."
 "You asked for %1.","Ne ha richiesti %1."
+"With this change you would have %1 in your cart.","Con questa modifica ne avrebbe %1 nel carrello."
 "You have %1 in your cart.","Nel carrello ne ha %1."
 "Waiting for the first server check.","In attesa del primo controllo del server."
 "Last server check failed: %1","L’ultimo controllo del server non è riuscito: %1"

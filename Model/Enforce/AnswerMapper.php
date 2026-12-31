@@ -179,15 +179,19 @@ class AnswerMapper
      */
     public function orderTotalLimits($answer, string $cartCurrency): array
     {
-        if (!is_array($answer) || ($answer['status'] ?? null) !== 'limited'
-            || !isset($answer['limits']) || !is_array($answer['limits'])
-        ) {
+        if (!is_array($answer)) {
+            return [];
+        }
+        // `cartRules` holds every rule, the company's too; an older TackQuote sends `limits` only.
+        $page = ($answer['status'] ?? null) === 'limited' ? $answer['limits'] ?? null : null;
+        $limits = $answer['cartRules'] ?? $page;
+        if (!is_array($limits)) {
             return [];
         }
         $cartCurrency = strtoupper(trim($cartCurrency));
 
         $out = [];
-        foreach ($answer['limits'] as $limit) {
+        foreach ($limits as $limit) {
             if (!is_array($limit) || ($limit['limitType'] ?? null) !== 'order_total') {
                 continue;
             }

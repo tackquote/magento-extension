@@ -36,6 +36,9 @@ class OrderLimitCheckerTest extends TestCase
     /** @var array<string, array|null> SKU => order-limits answer */
     private $answers = [];
 
+    /** @var string[] SKUs TackQuote was asked about */
+    private $asked = [];
+
     /** @var bool */
     private $enabled = true;
 
@@ -54,6 +57,8 @@ class OrderLimitCheckerTest extends TestCase
         });
         $provider = $this->createMock(OrderLimitProvider::class);
         $provider->method('forSku')->willReturnCallback(function (array $buyer, string $sku) {
+            $this->asked[] = $sku;
+
             return $this->answers[$sku] ?? null;
         });
         $priceCurrency = $this->createMock(PriceCurrencyInterface::class);
@@ -361,6 +366,175 @@ class OrderLimitCheckerTest extends TestCase
         self::assertNull($this->refusal(function (): void {
             $this->checker()->assertAdd($this->quote([], 10.0), 'A', 1, 'Widget');
         }));
+    }
+
+    /**
+     * A rule TackQuote names for the cart, and the answers of a shirt whose sizes share it.
+     */
+    private static function rule(?int $min, ?int $max, ?string $group = 'shirt', array $more = []): array
+    {
+        return $more + [
+            'limitType' => $group === null ? 'per_product_qty' : 'product_qty',
+            'min' => $min,
+            'max' => $max,
+            'currency' => null,
+            'message' => null,
+            'group' => $group,
+            'wholeProduct' => $group === 'shirt',
+        ];
+    }
+
+    private function shirt(array ...$rules): void
+    {
+        // `limits` is the page's notice; the cart must not read it when `cartRules` is there.
+        $page = ['limitType' => 'product_qty', 'min' => 90, 'max' => 95];
+        $this->answers['S'] = ['status' => 'limited', 'limits' => [$page], 'cartRules' => $rules];
+        $this->answers['M'] = $this->answers['S'];
+        $this->answers['MUG'] = ['status' => 'none', 'cartRules' => []];
+    }
+
+    private function sizes(float $s, float $m, float $mug = 0.0): Quote
+    {
+        $lines = [1 => ['S', $s, 'Shirt'], 2 => ['M', $m, 'Shirt'], 3 => ['MUG', $mug, 'Mug']];
+        $items = [];
+        foreach ($lines as $id => $line) {
+            if ($line[1] > 0) {
+                $items[] = $this->line($id, ...$line);
+            }
+        }
+
+        return $this->quote($items);
+    }
+
+    private function submit(Quote $quote): ?string
+    {
+        return $this->refusal(function () use ($quote): void {
+            $this->checker()->assertCart($quote);
+        });
+    }
+
+    private function change(Quote $quote, array $quantities): ?string
+    {
+        return $this->refusal(function () use ($quote, $quantities): void {
+            $this->checker()->assertItemQuantities($quote, $quantities);
+        });
+    }
+
+    private function add(Quote $quote, string $sku, float $qty): ?string
+    {
+        return $this->refusal(function () use ($quote, $sku, $qty): void {
+            $this->checker()->assertAdd($quote, $sku, $qty, 'Shirt');
+        });
+    }
+
+    public function testAWholeProductsSizesAreCountedTogetherAtSubmit(): void
+    {
+        $this->shirt(self::rule(3, 10));
+
+        self::assertNull($this->submit($this->sizes(2, 2)));
+        self::assertNull($this->submit($this->sizes(1, 2)), 'exactly the minimum');
+        self::assertNull($this->submit($this->sizes(4, 6, 50)), 'exactly the maximum, beside another product');
+        self::assertSame(
+            'Shirt: Order between 3 and 10 units of this product. You have 12 in your cart.',
+            $this->submit($this->sizes(6, 6)),
+            'one message, not one for each size'
+        );
+        self::assertSame(
+            'Shirt: Order between 3 and 10 units of this product. You have 2 in your cart.',
+            $this->submit($this->sizes(1, 1))
+        );
+    }
+
+    public function testChangingOneSizeCountsTheOthers(): void
+    {
+        $this->shirt(self::rule(3, 10));
+
+        self::assertSame(
+            'Shirt: Order between 3 and 10 units of this product. With this change you would have 11 in your cart.',
+            $this->change($this->sizes(2, 6), [1 => 5])
+        );
+        self::assertNull($this->change($this->sizes(2, 6), [1 => 4]));
+        self::assertNull($this->change($this->sizes(2, 2), [1 => 1]), '1 S and 2 M meet a minimum of 3');
+        self::assertNotNull($this->change($this->sizes(2, 1), [1 => 1]));
+        self::assertNull($this->change($this->sizes(2, 2), [1 => 0]), 'taking a size out is never refused');
+        self::assertSame(
+            'Shirt: Order between 3 and 10 units of this product. You asked for 11.',
+            $this->change($this->sizes(2, 0), [1 => 11])
+        );
+    }
+
+    public function testAddingASizeCountsTheOthersAndLeavesTheMinimumForLater(): void
+    {
+        $this->shirt(self::rule(3, 10));
+
+        self::assertNull($this->add($this->sizes(0, 0), 'S', 2), 'the other sizes may follow');
+        self::assertNull($this->add($this->sizes(0, 6), 'S', 4));
+        self::assertSame(
+            'Shirt: Order between 3 and 10 units of this product. You have 6 in your cart and tried to add 5.',
+            $this->add($this->sizes(0, 6), 'S', 5)
+        );
+        // A rule set on this very SKU keeps refusing at once.
+        $this->shirt(self::rule(3, null, 'only-s'));
+        self::assertNotNull($this->add($this->sizes(0, 0), 'S', 2));
+    }
+
+    public function testARuleOnEachSkuStaysOnEachSku(): void
+    {
+        $this->shirt(self::rule(3, 10, null));
+
+        self::assertNull($this->submit($this->sizes(6, 6)));
+        self::assertNotNull($this->submit($this->sizes(2, 2)));
+    }
+
+    public function testEveryRuleOnASkuIsChecked(): void
+    {
+        $this->shirt(self::rule(3, 20), self::rule(null, 4, null));
+        self::assertSame(
+            'Shirt: Maximum order quantity: 4 units. You have 5 in your cart.',
+            $this->submit($this->sizes(5, 4))
+        );
+
+        $this->shirt(self::rule(null, 4, null), self::rule(null, 5, null));
+        self::assertNotNull($this->submit($this->sizes(5, 0)), 'the second rule does not hide the first');
+        self::assertSame(
+            'Shirt: Maximum order quantity: 4 units. You have 5 in your cart.',
+            $this->submit($this->sizes(5, 0)),
+            'each rule counts the units once'
+        );
+        self::assertNull($this->submit($this->sizes(3, 0)));
+
+        // Said twice by two rules, read once.
+        $this->shirt(self::rule(null, 4), self::rule(null, 4, 'other'));
+        self::assertSame(1, substr_count((string) $this->change($this->sizes(2, 0), [1 => 5]), 'Maximum'));
+    }
+
+    public function testAnotherLineIsAskedAboutOnlyWhenItCanDecide(): void
+    {
+        $this->shirt(self::rule(3, 10));
+
+        $this->change($this->sizes(2, 2, 3), [1 => 3]);
+        self::assertSame(['S'], $this->asked, 'met without the others, and the whole cart is within 10');
+        $this->change($this->sizes(2, 2, 7), [1 => 3]);
+        self::assertSame(['S', 'S', 'M', 'MUG'], $this->asked);
+    }
+
+    public function testAMissingAnswerRefusesNoMinimumButStillAMaximum(): void
+    {
+        $this->shirt(self::rule(3, 10));
+        $this->answers['M'] = null;
+
+        self::assertNull($this->submit($this->sizes(2, 2)), 'M may well be a size of the same product');
+        self::assertNull($this->change($this->sizes(5, 2), [1 => 2]));
+        self::assertNotNull($this->submit($this->sizes(11, 2)));
+    }
+
+    public function testAnOlderTackQuoteIsCheckedPerSkuByItsFirstRule(): void
+    {
+        $this->answers['S'] = self::limited(3, 10, [['limitType' => 'product_qty', 'min' => null, 'max' => 1]]);
+        $this->answers['M'] = $this->answers['S'];
+
+        self::assertNull($this->submit($this->sizes(6, 6)));
+        self::assertNotNull($this->submit($this->sizes(2, 3)));
     }
 
     public function testNoAnswerRefusesNothing(): void
