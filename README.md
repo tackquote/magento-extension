@@ -1116,7 +1116,10 @@ are declared in `etc/frontend/di.xml` and the three Web API areas only).
   SKU stays on that SKU. The product's minimum does not refuse adding a single size; changing a
   quantity and placing the order check it.
 - **Wording.** "<Product>: <the notice's own sentence>" and then only what is true of the
-  cart. A refused add or quantity change leaves the cart as it was, so it says what was
+  cart. A limit on one size or color names it: "Tee (Black, S): Order between 3 and 10 units. You
+  have 18 in your cart." A limit on a whole product with options says so: "Tee: Order between 3 and
+  10 units across all options." In the size grid, which puts the option first, the name is not said
+  again. A refused add or quantity change leaves the cart as it was, so it says what was
   attempted: "Widget: Order between 2 and 10 units of this product. You tried to add 1." (or
   "You have 4 in your cart and tried to add 20.", or "You asked for 60." for a quantity
   change, "With this change you would have 11 in your cart." when several sizes are counted). Only the order submit, where the cart really holds it, says "You have 60 in your
@@ -1885,6 +1888,7 @@ magento-extension/                              (repository root)
 - **Order limits for products with options.** The chosen size or color is checked when it is added
   and when its quantity changes. Before, a product with options was stopped only when the order was
   placed. A cart that is already outside a limit says so on the cart page and cannot go to checkout.
+  Messages name the size or color a limit is on.
 - **Quote list button.** With outlined buttons it now has a solid background, so the page's text
   no longer shows through. On phones and touch screens it is at least 44 px tall.
 - **When TackQuote cannot be reached at checkout.** The account price confirmed in the last

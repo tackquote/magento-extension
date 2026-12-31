@@ -29,6 +29,7 @@ use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\QuoteManagement;
 use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Model\Enforce\CartFormQuantities;
+use TackQuote\Quotes\Model\Enforce\ChosenOption;
 use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 use TackQuote\Quotes\Model\QuoteCheckout\QuotedCart;
 use TackQuote\Quotes\Model\QuoteCheckout\QuotedLine;
@@ -55,6 +56,11 @@ class OrderLimitGuardsTest extends TestCase
         return new QuotedCart(new QuotedLine(new Json()));
     }
 
+    private static function guard(OrderLimitChecker $checker): OrderLimitCartGuard
+    {
+        return new OrderLimitCartGuard($checker, self::quotedCart(), new ChosenOption());
+    }
+
     public function testAnAcceptedQuoteBeingPutIntoTheCartIsNotLimitChecked(): void
     {
         $checker = $this->createMock(OrderLimitChecker::class);
@@ -62,7 +68,7 @@ class OrderLimitGuardsTest extends TestCase
         $quotedCart = self::quotedCart();
         $quotedCart->startBuilding();
 
-        (new OrderLimitCartGuard($checker, $quotedCart))
+        (new OrderLimitCartGuard($checker, $quotedCart, new ChosenOption()))
             ->beforeAddProduct($this->createMock(Quote::class), $this->product('simple'), 7);
     }
 
@@ -98,7 +104,7 @@ class OrderLimitGuardsTest extends TestCase
      */
     public function testTheAddedQuantityIsReadAsAddProductReadsIt($request, float $expected): void
     {
-        $guard = new OrderLimitCartGuard($this->createMock(OrderLimitChecker::class), self::quotedCart());
+        $guard = self::guard($this->createMock(OrderLimitChecker::class));
 
         self::assertSame($expected, $guard->requestedQty($request));
     }
@@ -109,7 +115,7 @@ class OrderLimitGuardsTest extends TestCase
         $checker = $this->createMock(OrderLimitChecker::class);
         $checker->expects(self::once())->method('assertAdd')->with($quote, 'A', 7.0, 'Widget');
 
-        (new OrderLimitCartGuard($checker, self::quotedCart()))->beforeAddProduct($quote, $this->product('simple'), 7);
+        self::guard($checker)->beforeAddProduct($quote, $this->product('simple'), 7);
     }
 
     /**
@@ -128,6 +134,13 @@ class OrderLimitGuardsTest extends TestCase
             // Like Magento's own: a choice left out finds the first option that fits the rest.
             return ($choice[93] ?? '') === '5' && in_array($choice[150] ?? '', ['', '6'], true) ? $option : null;
         });
+        $type->method('getConfigurableAttributesAsArray')->willReturn([
+            93 => ['attribute_id' => '93', 'options' => [
+                ['value' => '4', 'label' => 'White'],
+                ['value' => '5', 'label' => 'Black'],
+            ]],
+            150 => ['attribute_id' => '150', 'options' => [['value' => '6', 'label' => 'S']]],
+        ]);
         $product = $this->createMock(Product::class);
         $product->method('getTypeId')->willReturn('configurable');
         $product->method('getSku')->willReturn('TEE');
@@ -143,11 +156,31 @@ class OrderLimitGuardsTest extends TestCase
         $checker = $this->createMock(OrderLimitChecker::class);
         $checker->expects(self::once())->method('assertAdd')->with($quote, 'TEE-BK-S', 6.0, 'Tee', null);
 
-        (new OrderLimitCartGuard($checker, self::quotedCart()))->beforeAddProduct(
+        self::guard($checker)->beforeAddProduct(
             $quote,
             $this->shirt(),
             new DataObject(['qty' => 6, 'super_attribute' => [93 => '5', 150 => '6']])
         );
+    }
+
+    public function testTheChosenOptionIsNamedForARefusal(): void
+    {
+        $named = [];
+        $checker = $this->createMock(OrderLimitChecker::class);
+        $checker->method('assertAdd')->willReturnCallback(
+            static function ($cart, $sku, $qty, $name, $line, callable $option) use (&$named): void {
+                $named[] = $option();
+            }
+        );
+        $guard = self::guard($checker);
+        $quote = $this->createMock(Quote::class);
+
+        $blackS = new DataObject(['super_attribute' => [150 => '6', 93 => '5']]);
+        $guard->beforeAddProduct($quote, $this->shirt(), $blackS);
+        $guard->beforeAddProduct($quote, $this->product('simple'), 7);
+        $guard->beforeAddProduct($quote, $this->product('simple'), new DataObject(['super_attribute' => [93 => '5']]));
+
+        self::assertSame(['Black, S', '', ''], $named, 'in the order of the product page');
     }
 
     /**
@@ -173,7 +206,7 @@ class OrderLimitGuardsTest extends TestCase
         $checker = $this->createMock(OrderLimitChecker::class);
         $checker->expects(self::never())->method('assertAdd');
 
-        (new OrderLimitCartGuard($checker, self::quotedCart()))
+        self::guard($checker)
             ->beforeAddProduct($this->createMock(Quote::class), $this->shirt(), $request);
     }
 
@@ -182,7 +215,7 @@ class OrderLimitGuardsTest extends TestCase
         $checker = $this->createMock(OrderLimitChecker::class);
         $checker->expects(self::never())->method('assertAdd');
 
-        (new OrderLimitCartGuard($checker, self::quotedCart()))
+        self::guard($checker)
             ->beforeAddProduct($this->createMock(Quote::class), $this->product('bundle'), 7);
     }
 
@@ -202,7 +235,7 @@ class OrderLimitGuardsTest extends TestCase
                 $replaced[] = $line;
             }
         );
-        $guard = new OrderLimitCartGuard($checker, self::quotedCart());
+        $guard = self::guard($checker);
 
         try {
             $guard->aroundUpdateItem($quote, static function (...$args) use ($guard, $quote, $product) {

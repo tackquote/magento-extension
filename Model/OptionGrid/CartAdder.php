@@ -23,6 +23,7 @@ use Magento\Catalog\Model\Product;
 use Magento\Checkout\Model\Cart;
 use Magento\Checkout\Model\Session as CheckoutSession;
 use Magento\Framework\Exception\LocalizedException;
+use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 
 class CartAdder
 {
@@ -52,24 +53,32 @@ class CartAdder
     private $service;
 
     /**
+     * @var OrderLimitChecker
+     */
+    private $orderLimits;
+
+    /**
      * @param Cart $cart
      * @param CheckoutSession $checkoutSession
      * @param VariantReader $reader
      * @param CartUnits $cartUnits
      * @param GridService $service
+     * @param OrderLimitChecker $orderLimits
      */
     public function __construct(
         Cart $cart,
         CheckoutSession $checkoutSession,
         VariantReader $reader,
         CartUnits $cartUnits,
-        GridService $service
+        GridService $service,
+        OrderLimitChecker $orderLimits
     ) {
         $this->cart = $cart;
         $this->checkoutSession = $checkoutSession;
         $this->reader = $reader;
         $this->cartUnits = $cartUnits;
         $this->service = $service;
+        $this->orderLimits = $orderLimits;
     }
 
     /**
@@ -112,7 +121,7 @@ class CartAdder
             'refused' => array_map('strval', array_keys($reasons)),
             // An object in JSON also when empty or numbered from 0.
             'reasons' => (object) array_map(static function (string $reason): string {
-                return rtrim(trim(str_replace("\n", ' ', $reason)), '.');
+                return trim(str_replace("\n", ' ', $reason));
             }, $reasons),
             'warnings' => [],
             'cart' => $this->service->cartAnswer($units['priced']),
@@ -132,12 +141,14 @@ class CartAdder
         $refused = [];
         foreach ($lines as $id => $quantity) {
             try {
-                // A copy: the chosen option is kept on the product object itself.
-                $this->cart->addProduct(clone $product, [
-                    'product' => (int) $product->getId(),
-                    'super_attribute' => $choices[$id],
-                    'qty' => $quantity,
-                ]);
+                $this->orderLimits->unnamed(function () use ($product, $choices, $id, $quantity): void {
+                    // A copy: the chosen option is kept on the product object itself.
+                    $this->cart->addProduct(clone $product, [
+                        'product' => (int) $product->getId(),
+                        'super_attribute' => $choices[$id],
+                        'qty' => $quantity,
+                    ]);
+                });
             } catch (LocalizedException $e) {
                 $refused[$id] = $e->getMessage();
             }

@@ -32,6 +32,7 @@ use TackQuote\Quotes\Model\B2bDisplay\Presenter;
 use TackQuote\Quotes\Model\B2bDisplay\ResponseMapper;
 use TackQuote\Quotes\Model\Config;
 use TackQuote\Quotes\Model\Enforce\AnswerMapper;
+use TackQuote\Quotes\Model\Enforce\ChosenOption;
 use TackQuote\Quotes\Model\Enforce\Eligibility;
 use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 use TackQuote\Quotes\Model\Enforce\OrderLimitProvider;
@@ -109,10 +110,11 @@ class OrderLimitNewCartTest extends TestCase
                 $priceCurrency,
                 $this->createMock(PriceEnforcementSwitch::class)
             ),
-            $priceCurrency
+            $priceCurrency,
+            new ChosenOption()
         );
 
-        return new OrderLimitCartGuard($checker, $this->createMock(QuotedCart::class));
+        return new OrderLimitCartGuard($checker, $this->createMock(QuotedCart::class), new ChosenOption());
     }
 
     /**

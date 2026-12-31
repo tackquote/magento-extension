@@ -11,6 +11,9 @@ declare(strict_types=1);
 namespace TackQuote\Quotes\Test\Unit\Model\Enforce;
 
 use Magento\Catalog\Helper\Data as CatalogHelper;
+use Magento\Catalog\Model\Product;
+use Magento\ConfigurableProduct\Model\Product\Type\Configurable;
+use Magento\Framework\DataObject;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Pricing\PriceCurrencyInterface;
 use Magento\Quote\Model\Quote;
@@ -21,6 +24,7 @@ use TackQuote\Quotes\Model\B2bDisplay\Presenter;
 use TackQuote\Quotes\Model\B2bDisplay\ResponseMapper;
 use TackQuote\Quotes\Model\Config;
 use TackQuote\Quotes\Model\Enforce\AnswerMapper;
+use TackQuote\Quotes\Model\Enforce\ChosenOption;
 use TackQuote\Quotes\Model\Enforce\Eligibility;
 use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 use TackQuote\Quotes\Model\Enforce\OrderLimitProvider;
@@ -80,7 +84,8 @@ class OrderLimitCheckerTest extends TestCase
             new ResponseMapper(),
             new AnswerMapper(),
             $presenter,
-            $priceCurrency
+            $priceCurrency,
+            new ChosenOption()
         );
     }
 
@@ -105,8 +110,12 @@ class OrderLimitCheckerTest extends TestCase
 
     private function line(int $id, string $sku, float $qty, string $name = 'Widget'): Item
     {
-        $item = $this->getMockBuilder(Item::class)->disableOriginalConstructor()->onlyMethods(['getId'])->getMock();
+        $item = $this->getMockBuilder(Item::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getId', 'getProduct'])
+            ->getMock();
         $item->method('getId')->willReturn($id);
+        $item->method('getProduct')->willReturn($this->createMock(Product::class));
         $item->setData(['sku' => $sku, 'qty' => $qty, 'name' => $name]);
 
         return $item;
@@ -425,6 +434,114 @@ class OrderLimitCheckerTest extends TestCase
         return $this->refusal(function () use ($quote, $sku, $qty): void {
             $this->checker()->assertAdd($quote, $sku, $qty, 'Shirt');
         });
+    }
+
+    /**
+     * A cart with black and white S of one configurable tee; Magento names both lines "Tee".
+     */
+    private function tees(float $black, float $white): Quote
+    {
+        $type = $this->createMock(Configurable::class);
+        $type->method('getConfigurableAttributesAsArray')->willReturn([
+            93 => ['attribute_id' => '93', 'options' => [
+                ['value' => '4', 'label' => 'White'],
+                ['value' => '5', 'label' => 'Black'],
+            ]],
+            150 => ['attribute_id' => '150', 'options' => [['value' => '6', 'label' => 'S']]],
+        ]);
+        $tee = $this->createMock(Product::class);
+        $tee->method('getTypeId')->willReturn('configurable');
+        $tee->method('getTypeInstance')->willReturn($type);
+        $items = [];
+        foreach ([['S', $black, '5'], ['M', $white, '4']] as $id => [$sku, $qty, $color]) {
+            $item = $this->getMockBuilder(Item::class)
+                ->disableOriginalConstructor()
+                ->onlyMethods(['getId', 'getProduct', 'getBuyRequest'])
+                ->getMock();
+            $item->method('getId')->willReturn($id + 1);
+            $item->method('getProduct')->willReturn($tee);
+            $item->method('getBuyRequest')->willReturn(
+                new DataObject(['super_attribute' => [93 => $color, 150 => '6']])
+            );
+            $item->setData(['sku' => $sku, 'qty' => $qty, 'name' => 'Tee']);
+            $items[] = $item;
+        }
+
+        return $this->quote($items);
+    }
+
+    public function testALimitOnOneOptionNamesIt(): void
+    {
+        $this->answers['S'] = self::limited(3, 10);
+        $this->answers['M'] = self::limited(null, 4);
+
+        self::assertSame([
+            'Tee (Black, S): Order between 3 and 10 units. You have 18 in your cart.',
+            'Tee (White, S): Maximum order quantity: 4 units. You have 5 in your cart.',
+        ], $this->checker()->cartProblems($this->tees(18, 5)));
+        self::assertSame(
+            'Tee (Black, S): Order between 3 and 10 units. You have 6 in your cart and tried to add 5.',
+            $this->add($this->tees(6, 1), 'S', 5)
+        );
+        $this->answers['L'] = self::limited(null, 4);
+        self::assertSame(
+            'Shirt (Black, L): Maximum order quantity: 4 units. You tried to add 5.',
+            $this->refusal(function (): void {
+                $option = static fn (): string => 'Black, L';
+                $this->checker()->assertAdd($this->tees(6, 1), 'L', 5, 'Shirt', null, $option);
+            })
+        );
+    }
+
+    /**
+     * @return array<string, array{0: array, 1: string}>
+     */
+    public static function wholeProduct(): array
+    {
+        return [
+            'both' => [self::rule(30, 40), 'Order between 30 and 40 units across all options.'],
+            'minimum' => [self::rule(30, null), 'Minimum order quantity: 30 units across all options.'],
+            'maximum' => [self::rule(null, 4), 'Maximum order quantity: 4 units across all options.'],
+        ];
+    }
+
+    /**
+     * @dataProvider wholeProduct
+     */
+    public function testALimitOnTheWholeProductSaysWhatItCounts(array $rule, string $sentence): void
+    {
+        $this->shirt($rule);
+
+        self::assertSame(
+            ['Tee: ' . $sentence . ' You have 12 in your cart.'],
+            $this->checker()->cartProblems($this->tees(6, 6))
+        );
+        self::assertSame(
+            ['Tee: ' . $sentence . ' You have 12 in your cart.'],
+            $this->checker()->cartProblems($this->tees(12, 0)),
+            'also with one option in the cart'
+        );
+    }
+
+    public function testAPageThatNamesTheOptionGetsTheMessageWithoutIt(): void
+    {
+        $this->answers['S'] = self::limited(3, 10);
+        $checker = $this->checker();
+        $add = function () use ($checker): void {
+            $checker->assertAdd($this->tees(6, 1), 'S', 6, 'Tee');
+        };
+
+        self::assertSame(
+            'Order between 3 and 10 units. You have 6 in your cart and tried to add 6.',
+            $this->refusal(static function () use ($checker, $add): void {
+                $checker->unnamed($add);
+            })
+        );
+        self::assertSame(
+            'Tee (Black, S): Order between 3 and 10 units. You have 6 in your cart and tried to add 6.',
+            $this->refusal($add),
+            'the next page names it again, also after a refusal'
+        );
     }
 
     public function testAWholeProductsSizesAreCountedTogetherAtSubmit(): void

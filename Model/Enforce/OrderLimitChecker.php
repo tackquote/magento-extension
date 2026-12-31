@@ -28,8 +28,11 @@
  * Lowering a quantity that is over its maximum is accepted even when it stays over.
  *
  * WORDING — "<product>: <the notice's own sentence>" and then what is TRUE of the cart, the
- * sentence coming from Model\B2bDisplay\Presenter::limitSentence(), so the refusal repeats
- * exactly what the product page said. A refused add or quantity change leaves the cart as it
+ * sentence coming from Model\B2bDisplay\Presenter::limitSentence(). For a product with options it
+ * also says what the limit counts: a rule on one option names it, "Tee (Black, S): Order between 3
+ * and 10 units.", and a rule on the whole product says "across all options". The size grid puts the
+ * option before the message itself, so there the name is left out (unnamed()).
+ * A refused add or quantity change leaves the cart as it
  * was, so it does not claim the refused total is in the cart (devstore Q/A finding #9):
  * "You tried to add 1." (with "You have 4 in your cart and" before it when the cart already
  * holds some), "You asked for 60." for a quantity change, and "You have 60 in your cart." only
@@ -102,6 +105,18 @@ class OrderLimitChecker
     private $priceCurrency;
 
     /**
+     * @var ChosenOption
+     */
+    private $chosenOption;
+
+    /**
+     * Whether a message starts with the product's name.
+     *
+     * @var bool
+     */
+    private $named = true;
+
+    /**
      * @param Config $config
      * @param Eligibility $eligibility
      * @param OrderLimitProvider $provider
@@ -109,6 +124,7 @@ class OrderLimitChecker
      * @param AnswerMapper $answerMapper
      * @param Presenter $presenter
      * @param PriceCurrencyInterface $priceCurrency
+     * @param ChosenOption $chosenOption
      */
     public function __construct(
         Config $config,
@@ -117,7 +133,8 @@ class OrderLimitChecker
         ResponseMapper $responseMapper,
         AnswerMapper $answerMapper,
         Presenter $presenter,
-        PriceCurrencyInterface $priceCurrency
+        PriceCurrencyInterface $priceCurrency,
+        ChosenOption $chosenOption
     ) {
         $this->config = $config;
         $this->eligibility = $eligibility;
@@ -126,6 +143,23 @@ class OrderLimitChecker
         $this->answerMapper = $answerMapper;
         $this->presenter = $presenter;
         $this->priceCurrency = $priceCurrency;
+        $this->chosenOption = $chosenOption;
+    }
+
+    /**
+     * Add to the cart for a page that names the option beside the message.
+     *
+     * @param callable $adding
+     * @return void
+     */
+    public function unnamed(callable $adding): void
+    {
+        $this->named = false;
+        try {
+            $adding();
+        } finally {
+            $this->named = true;
+        }
     }
 
     /**
@@ -136,11 +170,18 @@ class OrderLimitChecker
      * @param float $qty
      * @param string $name
      * @param int|null $replaces The cart line this one takes the place of (its options were edited).
+     * @param callable|null $option The chosen option in words, asked only for a refusal.
      * @return void
      * @throws LocalizedException
      */
-    public function assertAdd(Quote $quote, string $sku, float $qty, string $name, ?int $replaces = null): void
-    {
+    public function assertAdd(
+        Quote $quote,
+        string $sku,
+        float $qty,
+        string $name,
+        ?int $replaces = null,
+        ?callable $option = null
+    ): void {
         $buyer = $this->buyer($quote);
         $sku = trim($sku);
         if ($buyer === null || $sku === '') {
@@ -151,6 +192,7 @@ class OrderLimitChecker
         $totals[$sku] = [
             'qty' => ($totals[$sku]['qty'] ?? 0.0) + $qty,
             'name' => $totals[$sku]['name'] ?? $name,
+            'option' => $totals[$sku]['option'] ?? $option,
         ];
 
         // The add is refused, so the cart keeps only what it already held.
@@ -331,7 +373,7 @@ class OrderLimitChecker
      *
      * @param Quote $quote
      * @param array<string,float> $overrides [item id => quantity]
-     * @return array<string, array{qty: float, name: string}>
+     * @return array<string, array{qty: float, name: string, option: callable}>
      */
     private function totals(Quote $quote, array $overrides): array
     {
@@ -349,6 +391,9 @@ class OrderLimitChecker
             $totals[$sku] = [
                 'qty' => ($totals[$sku]['qty'] ?? 0.0) + max(0.0, $qty),
                 'name' => $totals[$sku]['name'] ?? (string) $item->getName(),
+                'option' => $totals[$sku]['option'] ?? function () use ($item): string {
+                    return $this->chosenOption->ofItem($item);
+                },
             ];
         }
 
@@ -359,7 +404,7 @@ class OrderLimitChecker
      * One sentence per rule the quantities break.
      *
      * @param array{storeId:int,customerId:int,email:string,currency:string} $buyer
-     * @param array<string,array{qty:float,name:string}> $totals The whole cart, as it would be.
+     * @param array<string,array{qty:float,name:string,option:callable|null}> $totals The whole cart, as it would be.
      * @param array<string,true>|null $touched The SKUs that change; null checks the whole cart.
      * @param callable $said What is true of the cart: (float total, bool several SKUs) => sentence.
      * @param bool $adding An option is being added: the others can still meet a product's minimum.
@@ -388,16 +433,34 @@ class OrderLimitChecker
             if (!$below && !$above) {
                 continue;
             }
-            $sku = (string) $check['skus'][0];
-            $messages[] = (string) __(
-                '%1: %2 %3',
-                $totals[$sku]['name'] !== '' ? $totals[$sku]['name'] : $sku,
-                $this->presenter->limitSentence($check),
-                $said($check['qty'], count($check['skus']) > 1)
-            );
+            $messages[] = $this->message($check, $totals, $said);
         }
 
         return array_values(array_unique($messages));
+    }
+
+    /**
+     * What one broken rule says.
+     *
+     * @param array $check
+     * @param array<string,array{qty:float,name:string,option:callable|null}> $totals
+     * @param callable $said
+     * @return string
+     */
+    private function message(array $check, array $totals, callable $said): string
+    {
+        $sku = (string) $check['skus'][0];
+        $name = $totals[$sku]['name'] !== '' ? $totals[$sku]['name'] : $sku;
+        $option = $totals[$sku]['option'] !== null ? $totals[$sku]['option']() : '';
+        $several = count($check['skus']) > 1;
+        if ($option !== '') {
+            $check['counts'] = $check['whole'] || $several ? Presenter::ALL_OPTIONS : Presenter::ONE_OPTION;
+            $name .= $check['counts'] === Presenter::ONE_OPTION ? ' (' . $option . ')' : '';
+        }
+        $sentence = $this->presenter->limitSentence($check);
+        $cart = $said($check['qty'], $several);
+
+        return $this->named ? (string) __('%1: %2 %3', $name, $sentence, $cart) : $sentence . ' ' . $cart;
     }
 
     /**

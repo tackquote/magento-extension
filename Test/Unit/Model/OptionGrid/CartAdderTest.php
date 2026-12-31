@@ -14,6 +14,7 @@ use Magento\Checkout\Model\Session as CheckoutSession;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Phrase;
 use Magento\Framework\Serialize\Serializer\Json;
+use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 use TackQuote\Quotes\Model\OptionGrid\CartAdder;
 use TackQuote\Quotes\Model\OptionGrid\CartUnits;
 use TackQuote\Quotes\Model\OptionGrid\GridService;
@@ -28,6 +29,9 @@ class CartAdderTest extends GridTestCase
     /** @var int */
     private $saved = 0;
 
+    /** @var bool Whether an order limit leaves the names out of its message. */
+    private $unnamed = false;
+
     /** @var string[] Option ids of a color Magento refuses. */
     private $refuses = [];
 
@@ -40,6 +44,7 @@ class CartAdderTest extends GridTestCase
         $cart = $this->createMock(Cart::class);
         $cart->method('getQuote')->willReturn($quote);
         $cart->method('addProduct')->willReturnCallback(function ($product, array $request) use ($cart) {
+            self::assertTrue($this->unnamed, 'the grid names the option itself');
             $this->tries[count($this->tries) - 1][] = $request;
             if (in_array($request['super_attribute'][94], $this->refuses, true)) {
                 throw new LocalizedException(new Phrase("Not enough items.\n"));
@@ -52,6 +57,15 @@ class CartAdderTest extends GridTestCase
 
             return $cart;
         });
+        $limits = $this->createMock(OrderLimitChecker::class);
+        $limits->method('unnamed')->willReturnCallback(function (callable $adding): void {
+            $this->unnamed = true;
+            try {
+                $adding();
+            } finally {
+                $this->unnamed = false;
+            }
+        });
         $service = $this->createMock(GridService::class);
         $service->method('cartAnswer')->willReturnCallback(static fn (array $units): array => $units);
 
@@ -60,7 +74,8 @@ class CartAdderTest extends GridTestCase
             $this->createMock(CheckoutSession::class),
             new VariantReader($this->type($this->children()), $this->scopeConfig()),
             new CartUnits(new QuotedLine(new Json()), new Json()),
-            $service
+            $service,
+            $limits
         ))->add($this->hoodie(), $lines);
     }
 
@@ -85,8 +100,8 @@ class CartAdderTest extends GridTestCase
 
         self::assertSame(['11'], $got['added']);
         self::assertSame(['99', '12'], $got['refused']);
-        self::assertSame('Not enough items', $got['reasons']->{12});
-        self::assertSame('This option is no longer available', $got['reasons']->{99});
+        self::assertSame('Not enough items.', $got['reasons']->{12});
+        self::assertSame('This option is no longer available.', $got['reasons']->{99});
         self::assertCount(2, $this->tries);
         self::assertCount(1, $this->tries[1], 'the second try holds only what fits');
         self::assertSame(1, $this->saved);

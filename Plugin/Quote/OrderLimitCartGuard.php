@@ -39,6 +39,7 @@ use Magento\Framework\DataObject;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Quote\Model\Quote;
 use TackQuote\Quotes\Model\Enforce\CustomPriceApplier;
+use TackQuote\Quotes\Model\Enforce\ChosenOption;
 use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 use TackQuote\Quotes\Model\QuoteCheckout\QuotedCart;
 
@@ -55,6 +56,11 @@ class OrderLimitCartGuard
     private $quotedCart;
 
     /**
+     * @var ChosenOption
+     */
+    private $chosenOption;
+
+    /**
      * The line being edited, while Quote::updateItem() runs.
      *
      * @var int|null
@@ -64,11 +70,13 @@ class OrderLimitCartGuard
     /**
      * @param OrderLimitChecker $checker
      * @param QuotedCart $quotedCart
+     * @param ChosenOption $chosenOption
      */
-    public function __construct(OrderLimitChecker $checker, QuotedCart $quotedCart)
+    public function __construct(OrderLimitChecker $checker, QuotedCart $quotedCart, ChosenOption $chosenOption)
     {
         $this->checker = $checker;
         $this->quotedCart = $quotedCart;
+        $this->chosenOption = $chosenOption;
     }
 
     /**
@@ -101,7 +109,12 @@ class OrderLimitCartGuard
             $sku,
             $this->requestedQty($request),
             (string) $product->getName(),
-            $this->replaces
+            $this->replaces,
+            function () use ($product, $request): string {
+                return $request instanceof DataObject
+                    ? $this->chosenOption->label($product, $request->getData('super_attribute'))
+                    : '';
+            }
         );
     }
 
