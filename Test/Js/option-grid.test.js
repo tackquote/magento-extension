@@ -14,7 +14,7 @@ var assert = require('assert'),
     JS = path.join(__dirname, '..', '..', 'view', 'frontend', 'web', 'js'),
     // The file every TackQuote storefront ships. Change it in tack's packages/widget, copy it
     // here, and change this line with it.
-    SHARED = '6dcae1f05db09b859ff45295f06f0182d0b73b969f57ddbc36b7b1ccc41687eb',
+    SHARED = '7904ca23c44857b369f5db27db89a6f9ad14316abcd3a3d3ba3f3be1c20d408e',
     factory = require(path.join(JS, 'option-grid.js')),
     tests = [];
 
@@ -213,6 +213,21 @@ test('a drawn grid has the money, cart switch and prices of the store', async fu
     await p.mounted.price([{id: '11', quantity: 1}]);
     assert.strictEqual(p.fetches[1][0], '/check');
     assert.strictEqual(p.fetches[1][1].body.get('lines'), '[{"id":"11","quantity":1}]');
+});
+
+test('the page gives the shared grid everything it calls', async function () {
+    var shared = fs.readFileSync(path.join(JS, 'shared', 'option-grid.js'), 'utf8'),
+        called = Array.from(shared.matchAll(/\bctx\.(\w+)\(/g), function (m) { return m[1]; }),
+        p = page({answer: {status: 200, body: {status: 'ok', grid: {name: 'Hoodie'}, text: {}, cart: true}}});
+
+    assert.ok(called.includes('canCart') && called.includes('themeButton'), 'the names were read');
+    p.start({productId: '9', gridUrl: '/show'}, p.element);
+    p.near([{isIntersecting: true}]);
+    await settle();
+    // `swatchOf` may be left out; the shared grid asks first.
+    assert.deepStrictEqual(called.concat('openQuote').filter(function (name) {
+        return typeof p.mounted[name] !== 'function';
+    }), ['swatchOf']);
 });
 
 (async function () {
