@@ -6,7 +6,7 @@
  * The answer is `GET /storefront/v1/net-terms` (`NetTermsResult`, tack
  * storefront-core/storefront-results.ts): `{status: anonymous}`, `{status: unlinked}`, or
  * `{status: standing, state: none|pending|approved|declined, application, account:
- * {status, termsDays, creditLimit, currency, available?} | null}`. A port of the WooCommerce
+ * {status, termsDays, creditLimit, currency, available?, noLimit?} | null}`. A port of the WooCommerce
  * gateway's Tack_Gateway_Net_Terms::evaluate() and the tab's net_terms_view(), so both
  * stores decide the same way.
  *
@@ -66,12 +66,13 @@ class NetTermsEligibility
                 return $this->verdict('insufficient_available_credit');
             }
         } else {
-            // An older server reports only the whole line.
+            // An older server reports only the whole line. A figure always wins over `noLimit`,
+            // which says the seller set no credit limit, so there is nothing to compare.
             $limit = $this->number($account['creditLimit'] ?? null);
-            if ($limit === null) {
+            if ($limit === null && ($account['noLimit'] ?? null) !== true) {
                 return $this->verdict('no_limit');
             }
-            if ($units > (int) round($limit * self::MONEY_SCALE)) {
+            if ($limit !== null && $units > (int) round($limit * self::MONEY_SCALE)) {
                 return $this->verdict('over_limit');
             }
         }

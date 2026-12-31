@@ -44,6 +44,19 @@ class NetTermsEligibilityTest extends TestCase
         );
     }
 
+    /** A line with no credit limit: TackQuote sends null amounts and `noLimit: true`. */
+    public function testALineWithNoLimitIsEligibleForAnyAmount(): void
+    {
+        $answer = self::standing(['creditLimit' => null, 'available' => null, 'noLimit' => true]);
+
+        self::assertSame(
+            ['eligible' => true, 'reason' => 'eligible', 'termsDays' => 30],
+            (new NetTermsEligibility())->evaluate($answer, '987654.32', 'USD')
+        );
+        $view = (new NetTermsEligibility())->view($answer);
+        self::assertSame(['active', '', ''], [$view['state'], $view['creditLimit'], $view['available']]);
+    }
+
     /**
      * @return array<string, array{0: mixed, 1: mixed, 2: string, 3: string}>
      */
@@ -65,6 +78,38 @@ class NetTermsEligibilityTest extends TestCase
                 1,
                 'USD',
                 'no_limit'
+            ],
+            'noLimit false' => [
+                self::standing(['available' => null, 'creditLimit' => null, 'noLimit' => false]),
+                1,
+                'USD',
+                'no_limit'
+            ],
+            'noLimit as a string' => [
+                self::standing(['available' => null, 'creditLimit' => null, 'noLimit' => 'true']),
+                1,
+                'USD',
+                'no_limit'
+            ],
+            'noLimit never beats available' => [
+                self::standing(['creditLimit' => null, 'noLimit' => true]),
+                '400.01',
+                'USD',
+                'insufficient_available_credit'
+            ],
+            'noLimit never beats a limit of 0' => [
+                self::standing(['available' => null, 'creditLimit' => '0.0000', 'noLimit' => true]),
+                '0.01',
+                'USD',
+                'over_limit'
+            ],
+            'noLimit on a held line' => [
+                self::standing(
+                    ['status' => 'hold', 'available' => null, 'creditLimit' => null, 'noLimit' => true]
+                ),
+                1,
+                'USD',
+                'account_inactive'
             ],
             'negative amount' => [self::standing(), -1, 'USD', 'bad_amount'],
             'not a number' => [self::standing(), 'abc', 'USD', 'bad_amount'],
