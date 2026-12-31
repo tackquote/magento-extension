@@ -50,4 +50,32 @@ class LandingUrlTest extends TestCase
         self::assertSame('off', $this->landing(false, 'https://shop.example.test/')->headerValue(1));
         self::assertSame('off', $this->landing(true, 'http://shop.example.test/')->headerValue(1));
     }
+
+    /**
+     * One ping per API key: the store view that sends it may not be the one with checkout on.
+     */
+    public function testAnotherActiveStoreViewWithTheSameKeyKeepsTheLandingOn(): void
+    {
+        $on = [3 => true, 4 => true, 5 => true];
+        $keys = [1 => 'a', 2 => 'a', 3 => 'b', 4 => 'a', 5 => 'a'];
+        $config = $this->createMock(Config::class);
+        $config->method('isQuoteCheckoutActive')->willReturnCallback(static fn ($id) => $on[$id] ?? false);
+        $config->method('getCredentialsHash')->willReturnCallback(static fn ($id) => $keys[$id]);
+        $stores = [];
+        foreach ([1 => true, 2 => true, 3 => true, 4 => false, 5 => true] as $id => $active) {
+            $store = $this->createMock(Store::class);
+            $store->method('getId')->willReturn($id);
+            $store->method('getIsActive')->willReturn($active);
+            $store->method('getBaseUrl')->willReturn('https://shop.example.test/view' . $id . '/');
+            $stores[$id] = $store;
+        }
+        $manager = $this->createMock(StoreManagerInterface::class);
+        $manager->method('getStores')->willReturn($stores);
+        $manager->method('getStore')->willReturnCallback(static fn ($id) => $stores[$id]);
+
+        self::assertSame(
+            'https://shop.example.test/view5/tackquote/checkout/start',
+            (new LandingUrl($config, $manager))->headerValue(1)
+        );
+    }
 }

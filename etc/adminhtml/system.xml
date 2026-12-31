@@ -438,7 +438,7 @@
                         each) to a quote request. Each file is checked by this store, then sent
                         to TackQuote with its file name; nothing is saved in Magento.<br>
                         Shown once TackQuote confirms it accepts files, checked by Magento cron
-                        every 5 minutes.]]></comment>
+                        every hour.]]></comment>
                 </field>
             </group>
             <!--

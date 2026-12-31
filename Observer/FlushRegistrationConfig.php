@@ -10,9 +10,9 @@
  *
  * Flush only, deliberately: re-fetching here would put up to one 3-second API call per
  * store view inside the admin's Save request, which on a multi-store install is how a
- * settings save turns into a gateway timeout. Cron\WarmRegistrationConfig re-warms within
- * its 5-minute schedule, and until it does the form degrades to contact fields, which is
- * the same safe fallback used during a TackQuote outage.
+ * settings save turns into a gateway timeout. The next storefront page asks for the policy
+ * itself, and the next cron run (every minute) asks for both the policy and what the server
+ * supports. The list of what it supports is kept until that ping is answered.
  *
  * @package TackQuote_Quotes
  */
@@ -24,6 +24,7 @@ namespace TackQuote\Quotes\Observer;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
 use TackQuote\Quotes\Model\RegistrationConfigProvider;
+use TackQuote\Quotes\Model\ServerCapabilities;
 
 class FlushRegistrationConfig implements ObserverInterface
 {
@@ -33,15 +34,22 @@ class FlushRegistrationConfig implements ObserverInterface
     private $registrationConfig;
 
     /**
-     * @param RegistrationConfigProvider $registrationConfig
+     * @var ServerCapabilities
      */
-    public function __construct(RegistrationConfigProvider $registrationConfig)
+    private $capabilities;
+
+    /**
+     * @param RegistrationConfigProvider $registrationConfig
+     * @param ServerCapabilities $capabilities
+     */
+    public function __construct(RegistrationConfigProvider $registrationConfig, ServerCapabilities $capabilities)
     {
         $this->registrationConfig = $registrationConfig;
+        $this->capabilities = $capabilities;
     }
 
     /**
-     * Discard every cached registration policy.
+     * Discard every cached registration policy and make the next cron run ask at once.
      *
      * @param Observer $observer
      * @return void
@@ -49,5 +57,6 @@ class FlushRegistrationConfig implements ObserverInterface
     public function execute(Observer $observer): void
     {
         $this->registrationConfig->flush();
+        $this->capabilities->askNow();
     }
 }

@@ -7,11 +7,11 @@
  * Mutations (applied, red, restored):
  *   S1  get() answers [] on a miss instead of fetching -> testAColdCacheIsFetchedOnceAndPopulated
  *   S2  a failed ping overwrites a cached list with [] -> testAFailedRefreshKeepsTheKnownList
- *   S3  a failed ping is not remembered -> testAFailedPingIsRememberedForSixtySecondsOnly
+ *   S3  a failed ping is not remembered -> testAnUnansweredPingIsRememberedForFiveMinutes
  *   S4  the entry tagged TACKQUOTE_CONFIG again -> testAnUnrelatedSettingsSaveKeepsTheEntry
- *   S5  the credential hash not compared on load -> testANewApiKeyOrUrlIsAMissAndAsksAgain
+ *   S5  the entry not named after the URL and key -> testANewApiKeyOrUrlIsAMissAndAsksAgain
  *   S6  no warning on failure -> testAFailureIsLoggedWithTheStatusAndRecordedForTheOverview
- *   S7  the failure record not cleared on success -> testASuccessForTheSameStoreClearsTheRecord
+ *   S7  the failure record not cleared on success -> testASuccessWithTheSameKeyClearsTheRecord
  *
  * @package TackQuote_Quotes
  */
@@ -22,11 +22,13 @@ namespace TackQuote\Quotes\Test\Unit\Model;
 
 use Magento\Framework\App\CacheInterface;
 use Magento\Framework\Event\Observer;
+use Magento\Framework\FlagManager;
 use Magento\Framework\Serialize\Serializer\Json;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use TackQuote\Quotes\Model\Api\Client;
+use TackQuote\Quotes\Model\AskSchedule;
 use TackQuote\Quotes\Model\Config;
 use TackQuote\Quotes\Model\RegistrationConfigProvider;
 use TackQuote\Quotes\Model\ServerCapabilities;
@@ -37,7 +39,32 @@ use TackQuote\Quotes\Observer\FlushRegistrationConfig;
  */
 class ServerCapabilitiesTest extends TestCase
 {
-    private const KEY_1 = 'tackquote_server_capabilities_1';
+    /** The entry's name for a key and URL, whatever the store view. */
+    private function entry(string $key = 'key-one', string $url = 'https://api.example.test/v1'): string
+    {
+        return 'tackquote_server_capabilities_' . hash('sha256', $url . "\n" . $key);
+    }
+
+    /** @var array<string, mixed> The fake flag table. */
+    private $flagRows = [];
+
+    private function schedule(): AskSchedule
+    {
+        $flags = $this->createMock(FlagManager::class);
+        $flags->method('getFlagData')->willReturnCallback(fn ($code) => $this->flagRows[$code] ?? null);
+        $flags->method('saveFlag')->willReturnCallback(function ($code, $value) {
+            $this->flagRows[$code] = $value;
+
+            return true;
+        });
+        $flags->method('deleteFlag')->willReturnCallback(function ($code) {
+            unset($this->flagRows[$code]);
+
+            return true;
+        });
+
+        return new AskSchedule($flags, $this->createMock(LoggerInterface::class));
+    }
 
     /** @var array<string, array{data: string, tags: string[], ttl: int|null}> The fake cache. */
     private $store = [];
@@ -53,6 +80,9 @@ class ServerCapabilitiesTest extends TestCase
 
     /** @var string */
     private $apiKey = 'key-one';
+
+    /** @var array<int, string> Store views with a key of their own. */
+    private $keyOf = [];
 
     /** @var string */
     private $apiUrl = 'https://api.example.test/v1';
@@ -100,7 +130,7 @@ class ServerCapabilitiesTest extends TestCase
             ->onlyMethods(['isConfigured', 'getApiKey', 'getApiBaseUrl'])
             ->getMock();
         $config->method('isConfigured')->willReturn($configured);
-        $config->method('getApiKey')->willReturnCallback(fn () => $this->apiKey);
+        $config->method('getApiKey')->willReturnCallback(fn ($id) => $this->keyOf[$id] ?? $this->apiKey);
         $config->method('getApiBaseUrl')->willReturnCallback(fn () => $this->apiUrl);
 
         return $config;
@@ -113,7 +143,8 @@ class ServerCapabilitiesTest extends TestCase
             $this->cache,
             new Json(),
             $this->config($configured),
-            $this->logger
+            $this->logger,
+            $this->schedule()
         );
     }
 
@@ -127,7 +158,7 @@ class ServerCapabilitiesTest extends TestCase
         self::assertTrue($subject->supports('customerIdentity', 1, true));
         self::assertTrue($subject->supports(ServerCapabilities::ATTACHMENTS, 1, true));
         self::assertSame(['targetPrice', 'attachments', 'customerIdentity'], $subject->getCached(1));
-        self::assertSame(3600, $this->store[self::KEY_1]['ttl']);
+        self::assertSame(7200, $this->store[$this->entry()]['ttl']);
         self::assertSame(ServerCapabilities::STATE_OK, $subject->state(1));
     }
 
@@ -147,14 +178,14 @@ class ServerCapabilitiesTest extends TestCase
         self::assertFalse($this->subject()->supports(ServerCapabilities::ATTACHMENTS, 1, true));
     }
 
-    public function testAFailedPingIsRememberedForSixtySecondsOnly(): void
+    public function testAnUnansweredPingIsRememberedForFiveMinutes(): void
     {
         $this->client->expects(self::once())->method('getCapabilities')->willReturn(['ok' => false]);
         $subject = $this->subject();
 
         self::assertSame([], $subject->get(1));
         self::assertSame([], $subject->get(1));
-        self::assertSame(60, $this->store[self::KEY_1]['ttl']);
+        self::assertSame(300, $this->store[$this->entry()]['ttl']);
         self::assertSame(ServerCapabilities::STATE_FAILED, $subject->state(1));
     }
 
@@ -192,8 +223,9 @@ class ServerCapabilitiesTest extends TestCase
         self::assertStringNotContainsString($this->apiKey, (string) json_encode($this->store));
     }
 
-    public function testASuccessForTheSameStoreClearsTheRecord(): void
+    public function testASuccessWithTheSameKeyClearsTheRecord(): void
     {
+        $this->keyOf = [3 => 'key-three'];
         $this->client->method('getCapabilities')->willReturnOnConsecutiveCalls(
             ['ok' => false, 'message' => 'Could not reach the TackQuote API.'],
             ['ok' => true, 'capabilities' => ['attachments']],
@@ -208,7 +240,7 @@ class ServerCapabilitiesTest extends TestCase
 
         $subject->refresh(1);
         $subject->refresh(3);
-        self::assertSame(1, $subject->lastFailure()['storeId'] ?? null, 'another store\'s success keeps it');
+        self::assertSame(1, $subject->lastFailure()['storeId'] ?? null, 'a success with another key keeps it');
     }
 
     public function testAnUnrelatedSettingsSaveKeepsTheEntry(): void
@@ -230,12 +262,14 @@ class ServerCapabilitiesTest extends TestCase
             $this->cache,
             new Json(),
             $this->config(),
-            $this->logger
+            $this->logger,
+            $this->schedule()
         );
-        (new FlushRegistrationConfig($registration))->execute(new Observer());
+        (new FlushRegistrationConfig($registration, $subject))->execute(new Observer());
 
         self::assertArrayNotHasKey('tackquote_registration_config_1', $this->store, 'control: the save flushed');
         self::assertTrue($subject->supports('customerIdentity', 1, true), 'answered from cache, no second ping');
+        self::assertArrayNotHasKey('tackquote_asked_ping', $this->flagRows, 'the next cron run pings');
     }
 
     public function testANewApiKeyOrUrlIsAMissAndAsksAgain(): void
@@ -254,24 +288,73 @@ class ServerCapabilitiesTest extends TestCase
         $subject->get(1);
     }
 
-    public function testForgetMakesTheNextCheckAskAgain(): void
+    public function testForgetMakesTheNextCheckAskAgainOnceTheListIsFiveMinutesOld(): void
     {
         $this->client->expects(self::exactly(2))->method('getCapabilities')
             ->willReturn(['ok' => true, 'capabilities' => ['attachments']]);
         $subject = $this->subject();
         $subject->get(1);
-        $subject->forget(1);
 
+        // A server that lists what it then refuses: not one ping for every page.
+        $subject->forget(1);
+        $subject->get(1);
+
+        $old = json_decode($this->store[$this->entry()]['data'], true);
+        $old['at'] -= 301;
+        $this->store[$this->entry()]['data'] = json_encode($old);
+        $subject->forget(1);
         self::assertSame(['attachments'], $subject->get(1));
     }
 
-    public function testAnEntryFromAnOlderModuleVersionIsAMiss(): void
+    public function testStoreViewsWithOneKeyShareOneAnswer(): void
     {
-        $this->store[self::KEY_1] = ['data' => '["attachments"]', 'tags' => [], 'ttl' => 3600];
-        $this->client->expects(self::once())->method('getCapabilities')
-            ->willReturn(['ok' => true, 'capabilities' => []]);
+        $this->keyOf = [3 => 'key-three'];
+        $this->client->expects(self::exactly(2))->method('getCapabilities')
+            ->willReturn(['ok' => true, 'capabilities' => ['attachments']]);
+        $subject = $this->subject();
 
-        self::assertSame([], $this->subject()->get(1));
+        $subject->get(1);
+        self::assertSame(['attachments'], $subject->getCached(2));
+        $subject->get(2);
+        self::assertSame([], $subject->getCached(3));
+        $subject->get(3);
+    }
+
+    public function testAFailureIsKnownToEveryStoreViewWithThatKeyOnly(): void
+    {
+        $this->keyOf = [3 => 'key-three'];
+        $this->client->method('getCapabilities')->willReturn(['ok' => false, 'status' => 503]);
+        $subject = $this->subject();
+        $subject->get(1);
+        unset($this->store[$this->entry()]);
+
+        self::assertSame(ServerCapabilities::STATE_FAILED, $subject->state(2));
+        self::assertSame(ServerCapabilities::STATE_WAITING, $subject->state(3));
+    }
+
+    public function testCronPingsOnlyWhenItIsTime(): void
+    {
+        $this->client->expects(self::exactly(2))->method('getCapabilities')
+            ->willReturn(['ok' => true, 'capabilities' => ['attachments']]);
+        $subject = $this->subject();
+        $subject->refreshIfDue(1);
+        $subject->refreshIfDue(1);
+
+        foreach ($this->flagRows['tackquote_asked_ping'] as &$row) {
+            $row['at'] -= 3600;
+        }
+        unset($row);
+        $subject->refreshIfDue(1);
+    }
+
+    public function testARememberedListCountsAsAsked(): void
+    {
+        $this->client->expects(self::never())->method('getCapabilities');
+        $subject = $this->subject();
+        $subject->remember(['attachments', 5], 1);
+        $subject->refreshIfDue(1);
+
+        self::assertSame(['attachments'], $subject->get(1));
     }
 
     public function testAnUnconfiguredStoreSupportsNothingAndNeverAsks(): void

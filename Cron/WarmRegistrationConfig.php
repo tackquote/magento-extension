@@ -7,14 +7,15 @@
  * and custom fields to draw; it reads RegistrationConfigProvider::get(), which answers from
  * the cache this job keeps warm and asks TackQuote itself only when that cache is cold.
  *
- * SCHEDULING — the cache TTL (1 hour) is deliberately much longer than the schedule in
- * etc/crontab.xml (every 5 minutes), so in a running store the entry is rewritten long
- * before it can expire and the storefront never sees a gap. The schedule, not the TTL, is
- * therefore what bounds how stale a policy can be. After a cache flush the storefront asks
- * on its own (RegistrationConfigProvider::get()), so the form no longer waits for this job.
+ * SCHEDULING: Magento starts this job every minute (etc/crontab.xml), but the read counts
+ * toward the seller's monthly API calls, so TackQuote is asked only when Model\AskSchedule says
+ * so: every 30 minutes, once per API key, at a minute that differs between stores. The cache
+ * TTL (2 hours) is longer, so the storefront never sees a gap. After a cache flush the
+ * storefront asks on its own (RegistrationConfigProvider::get()), so the form no longer waits
+ * for this job.
  *
  * Unconfigured and inactive store views are skipped, so the real request volume is one
- * small GET per store view that actually has TackQuote switched on.
+ * small GET per API key that is actually switched on.
  *
  * @package TackQuote_Quotes
  */
@@ -69,12 +70,13 @@ class WarmRegistrationConfig
     }
 
     /**
-     * Refresh the cached policy for every store view that has TackQuote configured.
+     * Refresh the cached policy for every API key in use, when it is time to.
      *
      * @return void
      */
     public function execute(): void
     {
+        $done = [];
         foreach ($this->storeManager->getStores() as $store) {
             $storeId = (int) $store->getId();
 
@@ -85,12 +87,17 @@ class WarmRegistrationConfig
             /*
              * One unreachable store view must not stop the others being warmed — a cron
              * job that dies partway through leaves some storefronts silently degraded.
-             * RegistrationConfigProvider::refresh() already handles an API-level failure
+             * RegistrationConfigProvider already handles an API-level failure
              * (it keeps the previous policy); this catches anything below that, such as a
              * store whose configuration cannot be read at all.
              */
             try {
-                $this->registrationConfig->refresh($storeId);
+                $credentials = $this->config->getCredentialsHash($storeId);
+                if (isset($done[$credentials])) {
+                    continue; // Another store view with the same key.
+                }
+                $done[$credentials] = true;
+                $this->registrationConfig->refreshIfDue($storeId);
             } catch (\Exception $e) {
                 $this->logger->warning(
                     sprintf(

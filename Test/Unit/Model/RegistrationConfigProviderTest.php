@@ -8,11 +8,13 @@ declare(strict_types=1);
 namespace TackQuote\Quotes\Test\Unit\Model;
 
 use Magento\Framework\App\CacheInterface;
+use Magento\Framework\FlagManager;
 use Magento\Framework\Serialize\Serializer\Json;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use TackQuote\Quotes\Model\Api\Client;
+use TackQuote\Quotes\Model\AskSchedule;
 use TackQuote\Quotes\Model\Config;
 use TackQuote\Quotes\Model\RegistrationConfigProvider;
 
@@ -21,8 +23,29 @@ use TackQuote\Quotes\Model\RegistrationConfigProvider;
  */
 class RegistrationConfigProviderTest extends TestCase
 {
-    private const CACHE_KEY = 'tackquote_registration_config_0';
+    private const CACHE_KEY = 'tackquote_registration_config_one';
     private const FAILURE_MARKER = '__tackquote_unavailable__';
+
+    /** @var array<string, mixed> The fake flag table. */
+    private $flagRows = [];
+
+    private function schedule(): AskSchedule
+    {
+        $flags = $this->createMock(FlagManager::class);
+        $flags->method('getFlagData')->willReturnCallback(fn ($code) => $this->flagRows[$code] ?? null);
+        $flags->method('saveFlag')->willReturnCallback(function ($code, $value) {
+            $this->flagRows[$code] = $value;
+
+            return true;
+        });
+        $flags->method('deleteFlag')->willReturnCallback(function ($code) {
+            unset($this->flagRows[$code]);
+
+            return true;
+        });
+
+        return new AskSchedule($flags, $this->createMock(LoggerInterface::class));
+    }
 
     /**
      * @var Client&MockObject
@@ -101,9 +124,11 @@ class RegistrationConfigProviderTest extends TestCase
 
         $this->config = $this->getMockBuilder(Config::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['isConfigured'])
+            ->onlyMethods(['isConfigured', 'getCredentialsHash'])
             ->getMock();
         $this->config->method('isConfigured')->willReturn(true);
+        $this->config->method('getCredentialsHash')
+            ->willReturnCallback(static fn ($id) => $id === 3 ? 'three' : 'one');
 
         $this->logger = $this->createMock(LoggerInterface::class);
 
@@ -112,7 +137,8 @@ class RegistrationConfigProviderTest extends TestCase
             $this->cache,
             new Json(),
             $this->config,
-            $this->logger
+            $this->logger,
+            $this->schedule()
         );
     }
 
@@ -120,7 +146,7 @@ class RegistrationConfigProviderTest extends TestCase
     {
         $config = $this->getMockBuilder(Config::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['isConfigured'])
+            ->onlyMethods(['isConfigured', 'getCredentialsHash'])
             ->getMock();
         $config->method('isConfigured')->willReturn(false);
 
@@ -131,7 +157,8 @@ class RegistrationConfigProviderTest extends TestCase
             $this->cache,
             new Json(),
             $config,
-            $this->logger
+            $this->logger,
+            $this->schedule()
         );
 
         $this->assertNull($provider->get());
@@ -154,7 +181,7 @@ class RegistrationConfigProviderTest extends TestCase
         $this->assertSame(self::FAILURE_MARKER, $this->saves[0]['data']);
         $this->assertSame(self::CACHE_KEY, $this->saves[0]['id']);
         $this->assertSame(['TACKQUOTE_CONFIG'], $this->saves[0]['tags']);
-        $this->assertSame(60, $this->saves[0]['ttl'], 'the failure marker must be short-lived');
+        $this->assertSame(300, $this->saves[0]['ttl'], 'the failure marker must be short-lived');
     }
 
     /**
@@ -194,9 +221,9 @@ class RegistrationConfigProviderTest extends TestCase
         $this->assertSame(self::CACHE_KEY, $this->saves[0]['id']);
         $this->assertSame(['TACKQUOTE_CONFIG'], $this->saves[0]['tags']);
         $this->assertSame(
-            3600,
+            7200,
             $this->saves[0]['ttl'],
-            'the TTL must outlast the cron interval that rewrites it, so a running store has no gap'
+            'the TTL must outlast the pace that rewrites it, so a running store has no gap'
         );
         $this->assertSame($data, json_decode((string) $this->saves[0]['data'], true));
     }
@@ -240,14 +267,19 @@ class RegistrationConfigProviderTest extends TestCase
         $this->assertSame(['allowCompanies' => true], $this->provider->get());
     }
 
-    public function testTheCacheKeyIsScopedPerStore(): void
+    public function testStoreViewsWithOneKeyShareOneEntry(): void
     {
         $this->client->method('getRegistrationConfig')
             ->willReturn(['ok' => true, 'data' => ['allowCompanies' => true]]);
 
+        $this->provider->get(1);
+        $this->provider->get(2);
         $this->provider->get(3);
 
-        $this->assertSame('tackquote_registration_config_3', $this->saves[0]['id']);
+        $this->assertSame(
+            ['tackquote_registration_config_one', 'tackquote_registration_config_three'],
+            array_column($this->saves, 'id')
+        );
     }
 
     public function testFlushCleansByTag(): void
@@ -256,6 +288,31 @@ class RegistrationConfigProviderTest extends TestCase
 
         $this->assertSame([['TACKQUOTE_CONFIG']], $this->cleans);
     }
+
+    public function testCronAsksOnlyWhenItIsTimeAndAFlushMakesItTime(): void
+    {
+        $this->client->expects($this->exactly(3))->method('getRegistrationConfig')
+            ->willReturn(['ok' => true, 'data' => ['allowCompanies' => true]]);
+        $this->provider->refreshIfDue(1);
+        $this->provider->refreshIfDue(1);
+
+        $this->flagRows['tackquote_asked_registration']['one']['at'] -= 1800;
+        $this->provider->refreshIfDue(1);
+        $this->provider->refreshIfDue(1);
+
+        $this->provider->flush();
+        $this->provider->refreshIfDue(1);
+    }
+
+    public function testARefusedKeyIsNotRetriedLikeAnOutage(): void
+    {
+        $this->client->expects($this->once())->method('getRegistrationConfig')
+            ->willReturn(['ok' => false, 'status' => 401, 'message' => 'Invalid API key']);
+        $this->provider->refresh(1);
+
+        $this->assertSame(0, $this->flagRows['tackquote_asked_registration']['one']['silent']);
+    }
+
     /**
      * THE render-path guarantee. Block\QuoteList renders in `before.body.end` on every
      * storefront page, so anything it calls must not be able to make an HTTP request:
@@ -287,8 +344,8 @@ class RegistrationConfigProviderTest extends TestCase
     }
 
     /**
-     * A failed refresh must NOT discard a policy that is already cached. The cron job runs
-     * every five minutes; letting one unreachable run overwrite a good policy with the
+     * A failed refresh must NOT discard a policy that is already cached. The cron job asks
+     * every 30 minutes; letting one unreachable run overwrite a good policy with the
      * failure marker would strip the company step off a working storefront because of a
      * momentary blip. Last-known-good beats degraded.
      */
@@ -307,7 +364,7 @@ class RegistrationConfigProviderTest extends TestCase
 
     /**
      * With nothing cached there is nothing to protect, so the marker is written and the
-     * on-demand path stops re-requesting for a minute.
+     * on-demand path stops re-requesting for five minutes.
      */
     public function testARefreshFailureWithAnEmptyCacheWritesTheFailureMarker(): void
     {
@@ -317,7 +374,7 @@ class RegistrationConfigProviderTest extends TestCase
         $this->assertNull($this->provider->refresh());
         $this->assertCount(1, $this->saves);
         $this->assertSame(self::FAILURE_MARKER, $this->saves[0]['data']);
-        $this->assertSame(60, $this->saves[0]['ttl']);
+        $this->assertSame(300, $this->saves[0]['ttl']);
     }
 
     public function testRefreshBypassesTheCacheAndRewritesIt(): void
@@ -337,7 +394,7 @@ class RegistrationConfigProviderTest extends TestCase
     {
         $config = $this->getMockBuilder(Config::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['isConfigured'])
+            ->onlyMethods(['isConfigured', 'getCredentialsHash'])
             ->getMock();
         $config->method('isConfigured')->willReturn(false);
 
@@ -348,7 +405,8 @@ class RegistrationConfigProviderTest extends TestCase
             $this->cache,
             new Json(),
             $config,
-            $this->logger
+            $this->logger,
+            $this->schedule()
         );
 
         $this->assertNull($provider->refresh());

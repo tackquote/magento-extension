@@ -115,19 +115,19 @@ class Client
      * Lightweight connectivity + API-key check.
      *
      * @param int|null $storeId
-     * @return array{ok: bool, message?: string}
+     * @return array{ok: bool, capabilities?: string[], message?: string}
      */
     public function testConnection(?int $storeId = null): array
     {
-        $result = $this->request('GET', self::PATH_PING, null, $storeId);
+        $result = $this->getCapabilities($storeId);
         if ($result['ok']) {
             // Lane n10 G5: TackQuote accepts the key again, so the hidden buttons return.
             $this->config->clearKeyRevoked($this->config->getApiKey($storeId));
 
-            return ['ok' => true];
+            return $result;
         }
 
-        return ['ok' => false, 'message' => $result['message'] ?? 'Could not reach TackQuote.'];
+        return ['ok' => false, 'message' => $result['message']];
     }
 
     /**

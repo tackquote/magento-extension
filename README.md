@@ -135,7 +135,7 @@ above; nothing here adds a second form or a second submit path.
   answers an id per file; the quote request names those ids and TackQuote attaches all of
   them or refuses the request. A signed-in customer's files are tied to the account email; a
   guest's to a token TackQuote issues on the first upload. The control appears only when
-  TackQuote's `ping` lists `attachments` (kept warm by cron every 5 minutes,
+  TackQuote's `ping` lists `attachments` (kept warm by cron, asked once an hour,
   `Cron/WarmServerCapabilities.php`, cached by `Model/ServerCapabilities.php`, and asked once
   by the storefront itself when the cache is cold). Any failure is
   shown to the shopper and no file is reported as attached that was not.
@@ -155,11 +155,18 @@ token. Target prices travel on the quote request's lines (or in its note).
   `Model/RegistrationConfigProvider.php`; the response is visitor-independent, so it is
   safe to render into full-page-cached HTML.
 - **Cron keeps the policy warm; a cold cache is fetched once.** `Cron/WarmRegistrationConfig.php`
-  refreshes it every 5 minutes (`etc/crontab.xml`), so a running store answers from cache.
+  refreshes it every 30 minutes, so a running store answers from cache.
   After a `cache:flush`, a settings save or before the first cron run, `Block/QuoteList.php`
   asks TackQuote once (`RegistrationConfigProvider::get()`, the API client's 3-second read
-  timeout, a failure remembered for 60 seconds) instead of showing contact fields only until
+  timeout, a failure remembered until the next try) instead of showing contact fields only until
   cron catches up. Pages served from the full-page cache do not run it at all.
+- **How often cron asks TackQuote.** Both checks count toward your plan's monthly API calls:
+  what the server supports (`ping`) once an hour and the registration policy every 30 minutes,
+  about **2,200 calls a month for each API key**, however many store views share it. Magento
+  starts the two jobs every minute; `Model/AskSchedule.php` decides when TackQuote is really
+  asked, at a minute that differs between stores. When TackQuote does not answer, the check is
+  repeated after 5 minutes, at most three times, and then waits for the normal time. *Test
+  connection* and saving the settings ask at once.
 - Submitting registers a real buyer and, where the policy allows, a real company plus
   membership — TackQuote runs the identical sequence as its own buyer-portal registration
   route (`PluginRegistrationService.register` → `BuyersService::registerWithCompany`).
@@ -1324,10 +1331,11 @@ redirect. The token is never put in a redirect target or a log line.
   account typed with an approved buyer's address would get that buyer's cart. The approval
   is read for at most 5 minutes from cache; revoking an approval takes that long to reach
   the storefront.
-- **The registration policy can be up to 5 minutes stale**, bounded by the cron schedule in
-  `etc/crontab.xml` rather than by the 1-hour cache TTL. A policy change in TackQuote takes
-  that long to reach the storefront. **If Magento cron is not running** the storefront still
-  fetches the policy when its cache is cold, but nothing refreshes it within the hour, so
+- **The registration policy can be up to 30 minutes old**, and the list of what the server
+  supports up to an hour. A policy change in TackQuote takes that long to reach the storefront;
+  *Test connection* on the Overview brings it over at once. **If Magento cron is not running**
+  the storefront still fetches the policy when its cache is cold, but nothing refreshes it for
+  two hours, so
   check `bin/magento cron:run` on a new install.
 - **The form degrades rather than breaks with no policy** — a TackQuote outage drops the
   company step and the seller's custom
@@ -1648,7 +1656,7 @@ magento-extension/                              (repository root)
 ├── etc/module.xml                              Module declaration + sequence
 ├── etc/config.xml                              Defaults: switches off, styling as it always looked
 ├── etc/acl.xml                                 Admin ACL: dashboard tree, connect, config resource
-├── etc/crontab.xml                             Warms the registration policy every 5 min
+├── etc/crontab.xml                             Starts the two checks every minute
 ├── etc/adminhtml/events.xml                    Flush the policy when settings are saved
 ├── etc/adminhtml/menu.xml                      TackQuote sidebar menu (Overview, Settings)
 ├── etc/adminhtml/routes.xml                    Admin route tackquote/*

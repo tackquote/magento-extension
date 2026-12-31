@@ -260,6 +260,19 @@ class Config
     }
 
     /**
+     * One value per TackQuote connection: a hash of the API base URL and the API key.
+     *
+     * Store views with the same two settings share it, and so share what TackQuote answered.
+     *
+     * @param int|null $storeId
+     * @return string
+     */
+    public function getCredentialsHash(?int $storeId = null): string
+    {
+        return hash('sha256', $this->getApiBaseUrl($storeId) . "\n" . $this->getApiKey($storeId));
+    }
+
+    /**
      * How the DEFAULT-scope key arrived: VIA_CONNECT, VIA_KEY, or '' when no key
      * is saved. VIA_CONNECT only while the saved key is still the one Connect
      * saved (its SHA-256 matches the record); a key pasted afterwards, or saved

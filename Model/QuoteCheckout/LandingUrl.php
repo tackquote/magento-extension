@@ -66,10 +66,13 @@ class LandingUrl
      */
     public function headerValue(?int $storeId = null): string
     {
-        if (!$this->config->isQuoteCheckoutActive($storeId)) {
-            return self::OFF;
-        }
         try {
+            if (!$this->config->isQuoteCheckoutActive($storeId)) {
+                $storeId = $this->sibling($storeId);
+                if ($storeId === null) {
+                    return self::OFF;
+                }
+            }
             $base = (string) $this->storeManager->getStore($storeId)->getBaseUrl(UrlInterface::URL_TYPE_LINK, true);
         } catch (\Exception $e) {
             return self::OFF;
@@ -79,5 +82,30 @@ class LandingUrl
         }
 
         return rtrim($base, '/') . '/' . self::ROUTE;
+    }
+
+    /**
+     * Another active store view with the same API key that takes checkout links, or null.
+     *
+     * TackQuote is pinged once per API key, by whichever store view needs the answer, and keeps
+     * one landing per connection. A view with quote checkout off must not switch it off for the
+     * view that has it on.
+     *
+     * @param int|null $storeId
+     * @return int|null
+     */
+    private function sibling(?int $storeId): ?int
+    {
+        $credentials = $this->config->getCredentialsHash($storeId);
+        foreach ($this->storeManager->getStores() as $store) {
+            $id = (int) $store->getId();
+            if ($store->getIsActive()
+                && $this->config->isQuoteCheckoutActive($id)
+                && $this->config->getCredentialsHash($id) === $credentials) {
+                return $id;
+            }
+        }
+
+        return null;
     }
 }

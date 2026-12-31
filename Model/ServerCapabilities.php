@@ -1,6 +1,6 @@
 <?php
 /**
- * What the TackQuote server says it supports for this module, cached per store view. The ONLY
+ * What the TackQuote server says it supports for this module, cached per API key. The ONLY
  * reader of `GET /v1/integrations/magento/ping`'s capability list.
  *
  * `capabilities` (tack apps/api/src/modules/integrations/magento/magento-plugin.controller.ts,
@@ -12,21 +12,25 @@
  *
  * COLD CACHE: FETCHED ON DEMAND. supports(..., true) and get() ping when nothing is cached
  * (after `cache:flush`, before the first cron tick, after a key change), so the storefront does
- * not lose attachments, the policy-driven identity or net terms for up to five minutes. The
- * read budget is the API client's 3-second GET timeout, paid once: the answer is cached for an
- * hour and Cron\WarmServerCapabilities keeps rewriting it. getCached() never pings (the admin
+ * not lose attachments, the policy-driven identity or net terms until the next cron run. The
+ * read budget is the API client's 3-second GET timeout, paid once: the answer is cached for two
+ * hours and Cron\WarmServerCapabilities rewrites it. getCached() never pings (the admin
  * Overview).
  *
- * FAILURE: a failed ping is remembered for FAILURE_TTL (60 s) as "nothing new", so an outage
- * costs at most one timeout per store view per minute; a previously cached list is kept rather
- * than switching features off over one failed call. Every failure is logged at WARNING with the
+ * PACE: the ping counts toward the seller's monthly API calls, so cron asks every EVERY seconds
+ * (one hour) and once per API key: store views with the same key share one entry.
+ *
+ * FAILURE: a failed ping is remembered as "nothing new" until Model\AskSchedule allows the next
+ * one (five minutes at first), so an outage costs one timeout then; a previously cached list is
+ * kept rather than switching features off over one failed call. Every failure is logged at WARNING with the
  * HTTP status and reason, and the latest one is recorded (lastFailure()) for the Overview's
- * cron row; a later success for that store view clears it.
+ * cron row; a later success with the same key clears it.
  *
  * NOT FLUSHED BY A SETTINGS SAVE: the entry has its own cache tag (not TACKQUOTE_CONFIG, which
- * Observer\FlushRegistrationConfig cleans on every save of the TackQuote section) and carries a
- * hash of the two settings its answer depends on, `general/api_base_url` and the API key. An
- * unrelated save keeps it; a different URL or key makes it a miss, and the next read re-asks.
+ * Observer\FlushRegistrationConfig cleans on every save of the TackQuote section) and is stored
+ * under a hash of the two settings its answer depends on, `general/api_base_url` and the API
+ * key. A save keeps it and makes the next cron run ask (askNow()); a different URL or key has no
+ * entry yet, and the next read asks.
  *
  * @package TackQuote_Quotes
  */
@@ -61,8 +65,11 @@ class ServerCapabilities
 
     private const CACHE_KEY_PREFIX = 'tackquote_server_capabilities_';
     private const CACHE_TAG = 'TACKQUOTE_CAPABILITIES';
-    private const CACHE_TTL = 3600;
-    private const FAILURE_TTL = 60;
+    private const CACHE_TTL = 7200;
+
+    /** Seconds between two pings. */
+    public const EVERY = 3600;
+
     private const LAST_FAILURE_KEY = 'tackquote_server_capabilities_last_failure';
     private const LAST_FAILURE_TTL = 86400;
     private const REASON_MAX = 200;
@@ -93,24 +100,32 @@ class ServerCapabilities
     private $logger;
 
     /**
+     * @var AskSchedule
+     */
+    private $schedule;
+
+    /**
      * @param Client $client
      * @param CacheInterface $cache
      * @param Json $json
      * @param Config $config
      * @param LoggerInterface $logger
+     * @param AskSchedule $schedule
      */
     public function __construct(
         Client $client,
         CacheInterface $cache,
         Json $json,
         Config $config,
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        AskSchedule $schedule
     ) {
         $this->client = $client;
         $this->cache = $cache;
         $this->json = $json;
         $this->config = $config;
         $this->logger = $logger;
+        $this->schedule = $schedule;
     }
 
     /**
@@ -160,6 +175,30 @@ class ServerCapabilities
     }
 
     /**
+     * Ask again when it is time to (Cron\WarmServerCapabilities, every minute).
+     *
+     * @param int|null $storeId
+     * @return void
+     */
+    public function refreshIfDue(?int $storeId = null): void
+    {
+        $credentials = $this->config->getCredentialsHash($storeId);
+        if ($this->schedule->isDue(AskSchedule::PING, $credentials, self::EVERY)) {
+            $this->refresh($storeId);
+        }
+    }
+
+    /**
+     * Ping at the next cron run, keeping the list until then: the settings were saved.
+     *
+     * @return void
+     */
+    public function askNow(): void
+    {
+        $this->schedule->askNow(AskSchedule::PING);
+    }
+
+    /**
      * Ask the server and store the answer. Blocks on the network.
      *
      * @param int|null $storeId
@@ -173,6 +212,12 @@ class ServerCapabilities
 
         $answer = $this->client->getCapabilities($storeId);
         if (empty($answer['ok'])) {
+            $wait = $this->schedule->asked(
+                AskSchedule::PING,
+                $this->config->getCredentialsHash($storeId),
+                self::EVERY,
+                (int) ($answer['status'] ?? 0)
+            );
             $existing = $this->load($storeId);
             $keep = $existing['hit'] && $existing['caps'] !== [];
             $reason = $this->reason($answer);
@@ -182,18 +227,31 @@ class ServerCapabilities
                 $reason,
                 $keep
                     ? 'keeping the capabilities already known.'
-                    : 'treating the server as offering nothing new for 60 seconds.'
+                    : sprintf('treating the server as offering nothing new for %d seconds.', $wait)
             ));
             $this->recordFailure($storeId, $reason);
             if (!$keep) {
-                $this->save($storeId, ['failed' => true], self::FAILURE_TTL);
+                $this->save($storeId, ['failed' => true], $wait);
             }
 
             return $keep ? $existing['caps'] : [];
         }
 
-        $caps = array_values(array_filter((array) ($answer['capabilities'] ?? []), 'is_string'));
-        $this->save($storeId, ['caps' => $caps], self::CACHE_TTL);
+        return $this->remember((array) ($answer['capabilities'] ?? []), $storeId);
+    }
+
+    /**
+     * Store the list of a ping that was answered (also the Overview's Test connection).
+     *
+     * @param array $capabilities
+     * @param int|null $storeId
+     * @return string[]
+     */
+    public function remember(array $capabilities, ?int $storeId = null): array
+    {
+        $caps = array_values(array_filter($capabilities, 'is_string'));
+        $this->schedule->asked(AskSchedule::PING, $this->config->getCredentialsHash($storeId), self::EVERY);
+        $this->save($storeId, ['caps' => $caps, 'at' => time()], self::CACHE_TTL);
         $this->clearFailure($storeId);
 
         return $caps;
@@ -203,21 +261,26 @@ class ServerCapabilities
      * Forget the list for a store, so the next check pings again.
      *
      * Called when the server refused a field the cache said it takes: the store now talks
-     * to an older server, or one was rolled back.
+     * to an older server, or one was rolled back. A list younger than AskSchedule::RETRY_AFTER
+     * is kept: the server has just confirmed it, and a server that lists what it then refuses
+     * must not cost one ping for every page or cart.
      *
      * @param int|null $storeId
      * @return void
      */
     public function forget(?int $storeId = null): void
     {
-        $this->cache->remove($this->key($storeId));
+        $entry = $this->load($storeId);
+        if (!$entry['failed'] && $entry['at'] <= time() - AskSchedule::RETRY_AFTER) {
+            $this->cache->remove($this->key($storeId));
+        }
     }
 
     /**
      * Where a store view's list stands, for the admin Overview. NEVER calls TackQuote.
      *
-     * `ok`: a list is cached (it may be empty: an older server). `failed`: the last check for
-     * this store view failed and nothing is cached. `waiting`: nothing has been asked yet.
+     * `ok`: a list is cached (it may be empty: an older server). `failed`: the last check with
+     * this store view's key failed and nothing is cached. `waiting`: nothing has been asked yet.
      *
      * @param int|null $storeId
      * @return string One of the STATE_* constants.
@@ -228,8 +291,7 @@ class ServerCapabilities
         if ($entry['hit'] && !$entry['failed']) {
             return self::STATE_OK;
         }
-        $failure = $this->lastFailure();
-        if ($entry['failed'] || ($failure !== null && $failure['storeId'] === (int) $storeId)) {
+        if ($entry['failed'] || $this->failedWith($storeId)) {
             return self::STATE_FAILED;
         }
 
@@ -242,6 +304,22 @@ class ServerCapabilities
      * @return array{at: string, storeId: int, reason: string}|null `at` is UTC, `Y-m-d H:i:s`.
      */
     public function lastFailure(): ?array
+    {
+        $failure = $this->readFailure();
+
+        return $failure === null ? null : [
+            'at' => $failure['at'],
+            'storeId' => (int) ($failure['storeId'] ?? 0),
+            'reason' => $failure['reason'],
+        ];
+    }
+
+    /**
+     * The recorded failure as stored, or null when there is none or it cannot be read.
+     *
+     * @return array|null
+     */
+    private function readFailure(): ?array
     {
         $raw = $this->cache->load(self::LAST_FAILURE_KEY);
         if (!is_string($raw) || $raw === '') {
@@ -256,22 +334,18 @@ class ServerCapabilities
             return null;
         }
 
-        return [
-            'at' => $decoded['at'],
-            'storeId' => (int) ($decoded['storeId'] ?? 0),
-            'reason' => $decoded['reason'],
-        ];
+        return $decoded;
     }
 
     /**
-     * Read one store's entry, as a miss when it was written for another URL or key.
+     * Read the entry of a store view's URL and key.
      *
      * @param int|null $storeId
-     * @return array{hit: bool, failed: bool, caps: string[]}
+     * @return array{hit: bool, failed: bool, caps: string[], at: int}
      */
     private function load(?int $storeId): array
     {
-        $miss = ['hit' => false, 'failed' => false, 'caps' => []];
+        $miss = ['hit' => false, 'failed' => false, 'caps' => [], 'at' => 0];
         $raw = $this->cache->load($this->key($storeId));
         if (!is_string($raw) || $raw === '') {
             return $miss;
@@ -281,12 +355,11 @@ class ServerCapabilities
         } catch (\Exception $e) {
             return $miss;
         }
-        // An entry without the credential hash (written by an older module version) is a miss.
-        if (!is_array($decoded) || ($decoded['cred'] ?? null) !== $this->credentials($storeId)) {
+        if (!is_array($decoded)) {
             return $miss;
         }
         if (!empty($decoded['failed'])) {
-            return ['hit' => true, 'failed' => true, 'caps' => []];
+            return ['hit' => true, 'failed' => true, 'caps' => [], 'at' => 0];
         }
         if (!is_array($decoded['caps'] ?? null)) {
             return $miss;
@@ -296,11 +369,12 @@ class ServerCapabilities
             'hit' => true,
             'failed' => false,
             'caps' => array_values(array_filter($decoded['caps'], 'is_string')),
+            'at' => (int) ($decoded['at'] ?? 0),
         ];
     }
 
     /**
-     * Store one store's entry, stamped with the credentials it was read with.
+     * Store the entry of a store view's URL and key.
      *
      * @param int|null $storeId
      * @param array $entry
@@ -309,19 +383,7 @@ class ServerCapabilities
      */
     private function save(?int $storeId, array $entry, int $ttl): void
     {
-        $entry['cred'] = $this->credentials($storeId);
         $this->cache->save($this->json->serialize($entry), $this->key($storeId), [self::CACHE_TAG], $ttl);
-    }
-
-    /**
-     * A hash of the two settings the answer depends on: the API base URL and the API key.
-     *
-     * @param int|null $storeId
-     * @return string
-     */
-    private function credentials(?int $storeId): string
-    {
-        return hash('sha256', $this->config->getApiBaseUrl($storeId) . "\n" . $this->config->getApiKey($storeId));
     }
 
     /**
@@ -338,6 +400,7 @@ class ServerCapabilities
                 'at' => gmdate('Y-m-d H:i:s'),
                 'storeId' => (int) $storeId,
                 'reason' => $reason,
+                'cred' => $this->config->getCredentialsHash($storeId),
             ]),
             self::LAST_FAILURE_KEY,
             [self::CACHE_TAG],
@@ -346,15 +409,28 @@ class ServerCapabilities
     }
 
     /**
-     * Forget the recorded failure when it was this store view's.
+     * Whether the recorded failure was with this store view's URL and key.
+     *
+     * @param int|null $storeId
+     * @return bool
+     */
+    private function failedWith(?int $storeId): bool
+    {
+        $failure = $this->readFailure();
+
+        return $failure !== null
+            && ($failure['cred'] ?? null) === $this->config->getCredentialsHash($storeId);
+    }
+
+    /**
+     * Forget the recorded failure when it was with this store view's URL and key.
      *
      * @param int|null $storeId
      * @return void
      */
     private function clearFailure(?int $storeId): void
     {
-        $failure = $this->lastFailure();
-        if ($failure !== null && $failure['storeId'] === (int) $storeId) {
+        if ($this->failedWith($storeId)) {
             $this->cache->remove(self::LAST_FAILURE_KEY);
         }
     }
@@ -378,13 +454,13 @@ class ServerCapabilities
     }
 
     /**
-     * Cache key for one store view.
+     * Cache key for a store view's URL and key.
      *
      * @param int|null $storeId
      * @return string
      */
     private function key(?int $storeId): string
     {
-        return self::CACHE_KEY_PREFIX . ($storeId ?? 0);
+        return self::CACHE_KEY_PREFIX . $this->config->getCredentialsHash($storeId);
     }
 }
