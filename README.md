@@ -1872,7 +1872,7 @@ magento-extension/                              (repository root)
 
 ## Changelog
 
-### 1.9.0 (unreleased)
+### 1.9.0 (2027-01-01)
 
 - **Size and color grid.** Products with options can show one grid: type a quantity for each size
   and color and add them all to the cart or to a quote request at once. Off until you turn it on
