@@ -31,6 +31,11 @@
                 <enable_cart_button>0</enable_cart_button>
                 <enable_attachments>0</enable_attachments>
             </quote_request>
+            <!-- The size and color grid. Off until the merchant turns it on. -->
+            <option_grid>
+                <enabled>0</enabled>
+                <visitor_prices>1</visitor_prices>
+            </option_grid>
             <!--
               Accepted quote checkout link (lane MG-QUOTE-CHECKOUT-LINK). ON, like the WooCommerce
               plugin's (active whenever the store holds an API key): nothing changes until a buyer

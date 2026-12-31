@@ -1,0 +1,31 @@
+<?php
+/**
+ * The size and color grid: an EMPTY element the script fills when the shopper is about to see it.
+ *
+ * This HTML is full-page cached, so it names the product and nothing else. See Block/OptionGrid.php.
+ *
+ * @var \TackQuote\Quotes\Block\OptionGrid $block
+ * @var \Magento\Framework\Escaper $escaper
+ * @package TackQuote_Quotes
+ */
+
+$productId = $block->getGridProductId();
+if ($productId < 1) {
+    return;
+}
+$urls = $block->getUrls();
+?>
+<div class="tackquote-option-grid" data-role="tackquote-option-grid"></div>
+<script type="text/x-magento-init">
+{
+    "[data-role=tackquote-option-grid]": {
+        "TackQuote_Quotes/js/option-grid": {
+            "productId": "<?= (int) $productId ?>",
+            "gridUrl": "<?= $escaper->escapeJs($urls['gridUrl']) ?>",
+            "checkUrl": "<?= $escaper->escapeJs($urls['checkUrl']) ?>",
+            "addUrl": "<?= $escaper->escapeJs($urls['addUrl']) ?>",
+            "cartUrl": "<?= $escaper->escapeJs($urls['cartUrl']) ?>"
+        }
+    }
+}
+</script>

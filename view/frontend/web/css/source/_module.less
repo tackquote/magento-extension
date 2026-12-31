@@ -683,6 +683,20 @@
     }
 
     //  -----------------------------------------------------------------------
+    //  Size and color grid (product page). It brings its own styles and takes the
+    //  theme's colors (option-grid.js); here it only gets its place under the floated picture
+    //  and buy box. Empty, it takes no room.
+    //  -----------------------------------------------------------------------
+    .tackquote-option-grid {
+        clear: both;
+        margin: 0 0 @indent__xl;
+
+        &:empty {
+            margin: 0;
+        }
+    }
+
+    //  -----------------------------------------------------------------------
     //  B2B display (product page), filled by b2b-display.js for a signed-in customer.
     //  The price row is a `.price-box` with `.old-price`/`.price` spans, and the breaks a
     //  `.data.table`, so the theme's price and table typography apply.

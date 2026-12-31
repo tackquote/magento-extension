@@ -1107,6 +1107,32 @@ define([
             openDrawer();
         });
 
+        /*
+         * Product page, the size and color grid (option-grid.js): its rows join the list. `taken`
+         * tells the grid a list was here, so it may empty its boxes. Rows a full list has no room
+         * for are named with their quantity, because the boxes no longer hold them.
+         */
+        $(document).on('tackquote:list-add', function (event, offer) {
+            var left = mergeRows(offer.rows);
+
+            offer.taken = true;
+            $drawer.find('.tackquote-inline-note').remove();
+            if (!left.length) {
+                return;
+            }
+            openDrawer();
+            notify($drawer, fill(
+                $t('Your quote list is full. Not added: %1'),
+                _.map(_.filter(offer.rows, function (row) {
+                    return left.indexOf(row.name) !== -1;
+                }), function (row) {
+                    return row.name + ' (' + row.qty + ')';
+                }).join(', ')
+            ));
+        });
+
+        $(document).on('tackquote:list-open', openDrawer);
+
         $files.on('change', function () {
             uploadFiles(this.files);
         });

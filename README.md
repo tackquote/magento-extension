@@ -74,6 +74,28 @@ price would let anyone quote themselves any amount. For a configurable, the chos
 is resolved to the child SKU actually being quoted, and the selection is folded into the
 quote note as human-readable text ("Size: M, Color: Blue").
 
+### Storefront: size and color grid
+
+A configurable product can show every option in one grid: type a quantity for each size and
+color, then add them all to the cart or to the quote list at once. The theme's own form stays.
+Off by default; `ping` must list `option_grid`.
+
+- **Prices.** Visitors see the store's price (or none, with the switch off). A signed-in customer
+  sees an account price only where the cart charges it (*Charge account prices*, B2B checkout).
+  The grid shows the number the cart then shows, taxes as the store displays them.
+- **Limits.** The seller's smallest quantity, step and largest from TackQuote, then Magento's own
+  minimum, maximum, increments and stock. The box says what is wrong and what would fit.
+- **What is asked of TackQuote.** A visitor's grid layout is kept for 30 minutes, and what a
+  visitor types is judged on the store. A signed-in customer's quantities are priced by TackQuote
+  as they are typed, at most 120 times in 5 minutes for each client.
+- **Page cache.** The page holds an empty element and the product id. Prices come from
+  `tackquote/grid/show`, never cached, when the shopper is about to see the grid.
+- **No grid** for a product with a required custom option, fewer than 2 or more than 500 options,
+  or a product TackQuote prices by size.
+- **Code.** `Model/OptionGrid/`, `Controller/Grid/`, `Block/OptionGrid.php`,
+  `view/frontend/web/js/option-grid.js`. `js/shared/option-grid.js` is the file TackQuote's other
+  storefronts ship, byte for byte (`Test/Js/option-grid.test.js` pins its hash); do not edit it here.
+
 ### Storefront: quote page, cart button, target prices and attachments
 
 All four are off by default, under *Quote page, cart button and attachments*
@@ -291,6 +313,8 @@ before it.
 | Storefront: quote buttons | **"Add to Quote" label** | |
 | Storefront: quote buttons | **Show on category and search results** | Adds "Add to Quote" to listing tiles. |
 | Storefront: quote buttons | **Quote list submit label** | Label on the drawer's submit button. |
+| Storefront: size and color grid | **Show a size and color grid on products with options** | Off by default. Needs "Add to Quote". See *Size and color grid*. |
+| Storefront: size and color grid | **Show store prices to visitors** | On by default. Off: visitors who are not signed in see no price in the grid. |
 | Storefront: quote page, cart button and attachments | **Enable the quote page** | Off by default. `/tackquote/quote` plus a link from the quote list. Needs "Add to Quote". |
 | Storefront: quote page, cart button and attachments | **Quote page link label** | |
 | Storefront: quote page, cart button and attachments | **Ask for a target price per product** | Off by default. Optional target price per row in the form and on the quote page. |
@@ -306,6 +330,7 @@ before it.
 | Storefront: styling | **Quote list launcher position** / **Launcher distance from the edges (px)** | Bottom right, 20 px by default. Bottom left or right; 0 to 200 px. |
 | Storefront: styling | **Launcher text** / **Launcher size** | Empty means "Quote list" (translated); at most 40 characters. Regular or Compact. |
 | Storefront: styling | **Custom CSS** | Empty by default. At most 10,000 characters, no `<`. |
+| Product (Catalog > Products) | **No size grid (TackQuote)** | Yes/No attribute on configurable products, default No. Yes keeps that product's usual form alone. |
 | Product (Catalog > Products) | **Quote only (TackQuote)** | Yes/No product attribute, default No. One product quote-only for everyone. |
 | B2B pricing: what signed-in customers see | **Show account price** | Off by default. "Your account price" for a signed-in customer. Display only. |
 | B2B pricing: what signed-in customers see | **Show volume pricing table** | Off by default. The customer's quantity breaks. Display only. |
@@ -444,6 +469,9 @@ seller JWT:
 | `GET /v1/integrations/magento/quote-checkout/<token>` | `quotes:write` | Accepted quote checkout link: exchange the single-use token for the quote's lines, once, server to server, `X-Api-Key` only (`Model/QuoteCheckout/CheckoutApiClient.php`). |
 | `POST /v1/integrations/magento/quote-checkout/complete` | `quotes:write` | Accepted quote checkout link: the order the quoted cart became (idempotent). |
 | `POST /v1/storefront-pricing/resolve` | none | B2B checkout: the account price of every cart line at its quantity, one request for up to 50 lines, `X-Api-Key` only (`apps/api/src/modules/pricing-rules/storefront-pricing.controller.ts`). |
+
+| `POST /v1/storefront-pricing/cart` | `storefront:read` | B2B checkout: the whole cart priced at once, options of one product counting together. Not counted toward the monthly API calls. |
+| `POST /v1/storefront-pricing/option-grid` | `storefront:read` | The size and color grid: its layout, and a signed-in customer's prices. Not counted toward the monthly API calls. |
 
 The five `/storefront/v1` reads are TackQuote's platform-neutral storefront API
 (`apps/api/src/modules/storefront-api/storefront-v1.controller.ts`), called by
@@ -1010,12 +1038,15 @@ are declared in `etc/frontend/di.xml` and the three Web API areas only).
 
 ### Account prices
 
-- **What is charged.** Only a price from the customer's price book, for a buyer TackQuote
-  matched by email (`source: price_book` and `buyerMatched: true`), in the cart's currency.
-  A catalogue list price, a pricing-rule price, an unpriced SKU or a price in another currency
-  keeps Magento's price. The resolve answer names no currency, so the account's currency is
-  confirmed once with the `wholesale-price` read the product page uses, asked in the cart's
-  currency. Nothing is ever converted.
+- **What is charged.** Only the customer's own price, for a buyer TackQuote matched by email, in
+  the cart's currency. Where TackQuote offers it (`ping` lists `cart_option_prices`), the whole
+  cart goes out in one `POST /storefront-pricing/cart`: the options of one product count
+  together toward a quantity discount, and every price marked `accountPrice` (price book or
+  pricing rule) is charged. On an older server each line is priced alone through
+  `POST /storefront-pricing/resolve`, and only a `source: price_book` price is charged; that
+  answer names no currency, so the account's currency is confirmed once with the
+  `wholesale-price` read. A catalogue list price, an unpriced SKU or a price in another
+  currency keeps Magento's price. Nothing is ever converted.
 - **How.** The quote item's custom price (`custom_price` and `original_custom_price`), set
   before every totals collection (a `before` plugin on `Quote::collectTotals()`), so it holds
   on the cart page, the mini cart, REST and GraphQL cart totals, the checkout's
@@ -1026,13 +1057,21 @@ are declared in `etc/frontend/di.xml` and the three Web API areas only).
 - **At order placement** TackQuote is asked again, bypassing every cache
   (`Plugin/Quote/AccountPriceSubmitPlugin.php`, a `before` plugin on
   `QuoteManagement::submit()`), and the totals are recollected if any price changed, so a
-  cached price is never charged. If TackQuote cannot be reached or its answer cannot be used,
-  every line goes back to the store's price, the order is placed, and the order carries the
-  note "TackQuote account price could not be confirmed; store price charged."
+  cached price is not charged while TackQuote answers.
+- **When TackQuote does not answer.** The last good answer for the same customer, currency and
+  quantities is used for 5 minutes. Without one every line goes back to the store's price. A
+  customer who had been shown an account price is not charged the store's price unseen: the
+  order stops once with "We could not confirm your account prices, so the order was not
+  placed. Please review your cart.", and the next attempt goes through. A customer who saw the
+  store's prices all along is not stopped. The order carries the note "TackQuote account price
+  could not be confirmed; store price charged." After one lookup without an answer, the others
+  in the same request do not wait.
 - **Which lines.** Simple, virtual and downloadable products (a grouped product's lines are
-  its simple products). Not configurable or bundle lines, whose product page shows no account
-  price either, not a fractional quantity, and not a product that is quote-only by its own
-  flag. Where *Price on request* hides prices from the customer, nothing is charged.
+  its simple products), and, where the whole cart is priced at once, a configurable without
+  custom options, as its chosen option. A configurable's product page shows Magento's own price
+  outside the size and color grid. Not bundle lines, not a fractional quantity, and not a
+  product that is quote-only by its own flag. Where *Price on request* hides prices from the
+  customer, nothing is charged.
 - **Tax.** TackQuote prices are net. With *Catalog Prices: Including Tax*, the cart keeps
   Magento's prices and the product page keeps its "for now" line.
 - **Caching.** One request per cart change: the answer is cached for 60 seconds per store,
@@ -1040,8 +1079,8 @@ are declared in `etc/frontend/di.xml` and the three Web API areas only).
   a cache id). The currency verdict is cached for 10 minutes per store view and currency and
   cleared when the settings are saved. A failure is retried after 30 seconds; an HTTP 429
   pauses the store for 60 seconds.
-- **Carts over 50 lines.** The first 50 lines are priced; the rest keep the store's price and
-  the order carries the note.
+- **Large carts.** The first 500 different SKUs are priced (50 lines on an older server); the
+  rest keep the store's price and the order carries the note.
 
 ### Order limits
 
@@ -1643,6 +1682,15 @@ magento-extension/                              (repository root)
 ├── Model/Connect/KeyStore.php                  Saves the key encrypted at the default scope, clears it
 ├── Model/Connect/Pkce.php                      RFC 7636 verifier, state, S256 challenge
 ├── Model/Connect/StoreInfo.php                 What the start request says about this store
+├── Model/OptionGrid/GridConfig.php            Which products may show the size and color grid
+├── Model/OptionGrid/GridService.php           What the grid shows and answers, and when TackQuote is asked
+├── Model/OptionGrid/VariantReader.php         A configurable's options in the merchant's order
+├── Model/OptionGrid/CartUnits.php             Units of each option already in the cart
+├── Model/OptionGrid/SellerRules.php           The seller's limits, judged on the store for visitors
+├── Model/OptionGrid/StoreRules.php            Magento's own limits and stock
+├── Model/OptionGrid/Pricing.php               Whose price the grid may show
+├── Model/OptionGrid/CartAdder.php             All filled boxes into the cart in one save
+├── Model/OptionGrid/Text.php                  The grid's sentences, translated by Magento
 ├── Model/Enforce/Eligibility.php               B2B checkout: whose cart, as which buyer
 ├── Model/Enforce/PriceEnforcementSwitch.php    "Does the cart charge account prices here?"
 ├── Model/Enforce/AnswerMapper.php              Resolve / currency / order-total answers, fail closed
@@ -1794,6 +1842,22 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.9.0 (unreleased)
+
+- **Size and color grid.** Products with options can show one grid: type a quantity for each size
+  and color and add them all to the cart or to a quote request at once. Off until you turn it on
+  under Storefront: size and color grid. You can keep it off for a single product.
+- **Options count together.** With "Charge account prices in the cart" on, all options of one
+  product now count together toward your quantity discounts, and products with options are charged
+  the account price in the cart. Prices from your TackQuote pricing rules are charged too, not only
+  price book prices.
+- **When TackQuote cannot be reached at checkout.** The account price confirmed in the last
+  5 minutes is used. Without one, a customer who had seen an account price is asked to review the
+  cart before ordering, instead of being charged the store's price without notice.
+- Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
+  as for every release.
+- Details: [Size and color grid](#storefront-size-and-color-grid), [Account prices](#account-prices).
 
 ### 1.8.1 (2026-12-31)
 
