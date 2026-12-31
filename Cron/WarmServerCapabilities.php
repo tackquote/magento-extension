@@ -7,7 +7,8 @@
  * net-terms requests (Model\Forms\IdentityResolver, `customerIdentity`). So every active store
  * view with TackQuote configured is warmed, not only those with attachments on: a store without
  * files still needs the identity. Model\ServerCapabilities asks on its own when the cache is
- * cold; this job keeps it from going cold and is what turns a failed ping into a WARNING in
+ * cold; this job keeps it from going cold (Magento starts it every minute, Model\AskSchedule
+ * lets it ping once an hour for each API key) and is what turns a failed ping into a WARNING in
  * system.log and the "last check failed" line on the Overview (ServerCapabilities::refresh()).
  *
  * @package TackQuote_Quotes
@@ -63,12 +64,13 @@ class WarmServerCapabilities
     }
 
     /**
-     * Refresh the list for every active store view with TackQuote configured.
+     * Refresh the list for every API key in use, when it is time to.
      *
      * @return void
      */
     public function execute(): void
     {
+        $done = [];
         foreach ($this->storeManager->getStores() as $store) {
             $storeId = (int) $store->getId();
             if (!$store->getIsActive() || !$this->config->isConfigured($storeId)) {
@@ -77,7 +79,12 @@ class WarmServerCapabilities
 
             // One store view that cannot be read must not stop the others being warmed.
             try {
-                $this->capabilities->refresh($storeId);
+                $credentials = $this->config->getCredentialsHash($storeId);
+                if (isset($done[$credentials])) {
+                    continue; // Another store view with the same key.
+                }
+                $done[$credentials] = true;
+                $this->capabilities->refreshIfDue($storeId);
             } catch (\Exception $e) {
                 $this->logger->warning(sprintf(
                     'TackQuote: could not refresh the server capabilities for store %d: %s',

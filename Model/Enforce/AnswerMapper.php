@@ -98,6 +98,38 @@ class AnswerMapper
     }
 
     /**
+     * The chargeable unit prices in a `/storefront-pricing/cart` answer, keyed by SKU.
+     *
+     * That route says which prices are the buyer's own (`accountPrice`, the server's
+     * isAccountPrice(): a price book or a pricing rule) and withholds a price in another
+     * currency, so neither has to be worked out here. Anything unmarked keeps Magento's price.
+     *
+     * @param mixed $answer Decoded response.
+     * @return array<string|int, float> PHP turns a numeric SKU used as a key into an int.
+     */
+    public function cartPrices($answer): array
+    {
+        if (!is_array($answer) || ($answer['buyerMatched'] ?? null) !== true
+            || !is_array($answer['items'] ?? null)
+        ) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($answer['items'] as $line) {
+            if (!is_array($line) || ($line['accountPrice'] ?? null) !== true || !is_string($line['sku'] ?? null)) {
+                continue;
+            }
+            $unit = $this->money($line['unitPrice'] ?? null);
+            if ($unit !== null) {
+                $out[$line['sku']] = $unit;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Currency verdict of a wholesale-price answer.
      *
      * What a `/storefront/v1/wholesale-price` answer, asked in $cartCurrency, says about the
@@ -147,15 +179,19 @@ class AnswerMapper
      */
     public function orderTotalLimits($answer, string $cartCurrency): array
     {
-        if (!is_array($answer) || ($answer['status'] ?? null) !== 'limited'
-            || !isset($answer['limits']) || !is_array($answer['limits'])
-        ) {
+        if (!is_array($answer)) {
+            return [];
+        }
+        // `cartRules` holds every rule, the company's too; an older TackQuote sends `limits` only.
+        $page = ($answer['status'] ?? null) === 'limited' ? $answer['limits'] ?? null : null;
+        $limits = $answer['cartRules'] ?? $page;
+        if (!is_array($limits)) {
             return [];
         }
         $cartCurrency = strtoupper(trim($cartCurrency));
 
         $out = [];
-        foreach ($answer['limits'] as $limit) {
+        foreach ($limits as $limit) {
             if (!is_array($limit) || ($limit['limitType'] ?? null) !== 'order_total') {
                 continue;
             }

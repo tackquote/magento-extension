@@ -16,6 +16,7 @@ use Magento\Framework\Event\ObserverInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Model\RegistrationConfigProvider;
+use TackQuote\Quotes\Model\ServerCapabilities;
 use TackQuote\Quotes\Observer\FlushRegistrationConfig;
 
 /**
@@ -26,9 +27,13 @@ class FlushRegistrationConfigTest extends TestCase
     /** @var RegistrationConfigProvider&MockObject */
     private $provider;
 
+    /** @var ServerCapabilities&MockObject */
+    private $capabilities;
+
     protected function setUp(): void
     {
         $this->provider = $this->createMock(RegistrationConfigProvider::class);
+        $this->capabilities = $this->createMock(ServerCapabilities::class);
     }
 
     public function testItIsAnObserverMagentoWillAcceptFromEventsXml(): void
@@ -36,14 +41,16 @@ class FlushRegistrationConfigTest extends TestCase
         // etc/adminhtml/events.xml names this class as an <observer instance="…">, and
         // Magento\Framework\Event\Invoker\InvokerDefault throws if it does not implement
         // ObserverInterface — a failure that only shows up on a live settings save.
-        self::assertInstanceOf(ObserverInterface::class, new FlushRegistrationConfig($this->provider));
+        $observer = new FlushRegistrationConfig($this->provider, $this->capabilities);
+        self::assertInstanceOf(ObserverInterface::class, $observer);
     }
 
     public function testSavingTheSettingsDiscardsTheCachedPolicy(): void
     {
         $this->provider->expects(self::once())->method('flush');
+        $this->capabilities->expects(self::once())->method('askNow');
 
-        (new FlushRegistrationConfig($this->provider))->execute(new Observer());
+        (new FlushRegistrationConfig($this->provider, $this->capabilities))->execute(new Observer());
     }
 
     public function testItDoesNotRefetchInsideTheAdminSaveRequest(): void
@@ -52,7 +59,9 @@ class FlushRegistrationConfigTest extends TestCase
         // save becomes a gateway timeout on a multi-store install. Cron re-warms instead.
         $this->provider->expects(self::never())->method('refresh');
         $this->provider->expects(self::never())->method('get');
+        $this->capabilities->expects(self::never())->method('refresh');
+        $this->capabilities->expects(self::never())->method('forget');
 
-        (new FlushRegistrationConfig($this->provider))->execute(new Observer());
+        (new FlushRegistrationConfig($this->provider, $this->capabilities))->execute(new Observer());
     }
 }

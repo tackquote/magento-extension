@@ -14,9 +14,14 @@
  * 1, a number is the quantity, a DataObject carries `qty`. A missing or non-positive `qty` is
  * left to Magento (which applies the product's own minimum) and counts as 1 here.
  *
- * Only products priced as themselves are checked here (simple, virtual, downloadable): for a
- * configurable or bundle the SKU that lands in the cart depends on the selection, so their lines
- * are checked by the cart-update guards and at order submit, where the line's SKU is known.
+ * WHICH SKU. The one the cart line will carry: a simple, virtual or downloadable product's own; for
+ * a configurable the chosen option's, found from `super_attribute` the way the product type finds it
+ * (Magento\ConfigurableProduct\Model\Product\Type\Configurable::_prepareProduct(), read in 2.4.8).
+ * Without a complete choice Magento refuses the add itself. A bundle or a grouped product puts
+ * several SKUs in the cart and is checked on the cart page and at order submit.
+ *
+ * EDITING a line's options adds the new choice and then drops the old line (Quote::updateItem()),
+ * so the old line's units are not counted beside the new ones.
  *
  * An accepted TackQuote quote being put into the cart is not checked (QuotedCart::isBuilding(),
  * set by Model\QuoteCheckout\CartBuilder): the seller accepted those quantities on the quote.
@@ -29,10 +34,12 @@ declare(strict_types=1);
 namespace TackQuote\Quotes\Plugin\Quote;
 
 use Magento\Catalog\Model\Product;
+use Magento\ConfigurableProduct\Model\Product\Type\Configurable;
 use Magento\Framework\DataObject;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Quote\Model\Quote;
 use TackQuote\Quotes\Model\Enforce\CustomPriceApplier;
+use TackQuote\Quotes\Model\Enforce\ChosenOption;
 use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 use TackQuote\Quotes\Model\QuoteCheckout\QuotedCart;
 
@@ -49,13 +56,27 @@ class OrderLimitCartGuard
     private $quotedCart;
 
     /**
+     * @var ChosenOption
+     */
+    private $chosenOption;
+
+    /**
+     * The line being edited, while Quote::updateItem() runs.
+     *
+     * @var int|null
+     */
+    private $replaces;
+
+    /**
      * @param OrderLimitChecker $checker
      * @param QuotedCart $quotedCart
+     * @param ChosenOption $chosenOption
      */
-    public function __construct(OrderLimitChecker $checker, QuotedCart $quotedCart)
+    public function __construct(OrderLimitChecker $checker, QuotedCart $quotedCart, ChosenOption $chosenOption)
     {
         $this->checker = $checker;
         $this->quotedCart = $quotedCart;
+        $this->chosenOption = $chosenOption;
     }
 
     /**
@@ -75,18 +96,81 @@ class OrderLimitCartGuard
         $request = null,
         $processMode = null
     ): void {
-        if ($this->quotedCart->isBuilding()
-            || !in_array((string) $product->getTypeId(), CustomPriceApplier::PRICED_TYPES, true)
-        ) {
+        if ($this->quotedCart->isBuilding()) {
+            return;
+        }
+        $sku = $this->skuOf($product, $request);
+        if ($sku === null) {
             return;
         }
 
         $this->checker->assertAdd(
             $subject,
-            (string) $product->getSku(),
+            $sku,
             $this->requestedQty($request),
-            (string) $product->getName()
+            (string) $product->getName(),
+            $this->replaces,
+            function () use ($product, $request): string {
+                return $request instanceof DataObject
+                    ? $this->chosenOption->label($product, $request->getData('super_attribute'))
+                    : '';
+            }
         );
+    }
+
+    /**
+     * Signature mirrors Quote::updateItem($itemId, $buyRequest, $params = null).
+     *
+     * `around`, so the line is forgotten also when the update is refused.
+     *
+     * @param Quote $subject
+     * @param callable $proceed
+     * @param mixed $itemId
+     * @param mixed $buyRequest
+     * @param mixed $params
+     * @return mixed
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+     */
+    public function aroundUpdateItem(Quote $subject, callable $proceed, $itemId, $buyRequest, $params = null)
+    {
+        $this->replaces = (int) $itemId;
+        try {
+            return $proceed($itemId, $buyRequest, $params);
+        } finally {
+            $this->replaces = null;
+        }
+    }
+
+    /**
+     * The SKU the new cart line will carry, or null when it cannot be told here.
+     *
+     * @param Product $product
+     * @param mixed $request
+     * @return string|null
+     */
+    private function skuOf(Product $product, $request): ?string
+    {
+        if (in_array((string) $product->getTypeId(), CustomPriceApplier::PRICED_TYPES, true)) {
+            return (string) $product->getSku();
+        }
+        $choice = $request instanceof DataObject ? $request->getData('super_attribute') : null;
+        $type = $product->getTypeId() === Configurable::TYPE_CODE ? $product->getTypeInstance() : null;
+        if (!$type instanceof Configurable || !is_array($choice)) {
+            return null;
+        }
+
+        try {
+            foreach ($type->getConfigurableAttributes($product) as $attribute) {
+                if (empty($choice[$attribute->getData('attribute_id')])) {
+                    return null;
+                }
+            }
+            $option = $type->getProductByAttributes($choice, $product);
+        } catch (\Exception $e) {
+            return null; // The add itself meets the same trouble and says so.
+        }
+
+        return $option ? (string) $option->getSku() : null;
     }
 
     /**

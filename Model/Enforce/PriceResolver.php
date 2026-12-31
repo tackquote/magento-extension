@@ -19,6 +19,14 @@
  * cleaned by Model\RegistrationConfigProvider on every save of the settings). A fresh
  * resolution asks again.
  *
+ * OPTIONS COUNT TOGETHER — where the server lists ServerCapabilities::CART_OPTION_PRICES the
+ * whole cart goes to `POST /storefront-pricing/cart` instead, each SKU once with all its units,
+ * up to 500 of them and with the cart's currency. The sizes and colors of one product then reach
+ * a quantity discount together, and the currency check below is not needed: the route withholds a
+ * price in another currency. Everything else on this page is the same for both. An older server
+ * gets the request described above, unchanged. Which of the two applies is settled once per PHP
+ * request, so an order submit and the totals collection it triggers cannot disagree.
+ *
  * CACHING — the key is a SHA-256 of the store, the customer id, the customer's email, the cart
  * currency and every line's SKU and quantity, so an entry can only be read back for the same
  * customer with the same cart; no email appears in a cache id. CACHE_TTL is short because a
@@ -29,10 +37,12 @@
  *
  * FRESH — the order submit asks with $fresh = true: memo, cache and back-off are all skipped,
  * TackQuote is asked again, and the new answer replaces the cached one. A price cached a minute
- * ago therefore never reaches an order (Plugin\Quote\AccountPriceSubmitPlugin).
+ * ago therefore never reaches an order while TackQuote answers (Plugin\Quote\AccountPriceSubmitPlugin).
  *
- * FAILURE — `fallback: true` with no prices: every line keeps Magento's price, and the order
- * records that (Observer\AccountPriceOrderComment). A failure is never cached as an answer; a
+ * FAILURE — the last good answer for exactly this customer, currency and these quantities is used
+ * for KEPT_TTL. Without one: `fallback: true` with no prices. Every line keeps Magento's price, a
+ * buyer who had been shown an account price is asked to review the cart before ordering, and the
+ * order records it (Observer\AccountPriceOrderComment). A failure is never cached as an answer; a
  * short per-cart back-off and, on HTTP 429, a store-wide one stop a page of totals collections
  * from re-asking at once.
  *
@@ -47,11 +57,15 @@ use Magento\Framework\App\CacheInterface;
 use Magento\Framework\Serialize\Serializer\Json;
 use TackQuote\Quotes\Model\Api\StorefrontClient;
 use TackQuote\Quotes\Model\B2bDisplay\DataProvider;
+use TackQuote\Quotes\Model\ServerCapabilities;
 
 class PriceResolver
 {
     /** Seconds a cart's answer is reused for the same customer, lines and currency. */
     public const CACHE_TTL = 60;
+
+    /** Seconds the last good answer stands in when TackQuote cannot be asked. */
+    public const KEPT_TTL = 300;
 
     /** Seconds before a failed resolution of the same cart is retried (fresh ignores it). */
     public const FAILURE_BACKOFF_TTL = 30;
@@ -61,6 +75,9 @@ class PriceResolver
 
     /** Seconds the account's currency verdict is reused. */
     public const CURRENCY_TTL = 600;
+
+    /** Seconds the cart route is still used after it last worked, whatever the ping says. */
+    public const CART_ROUTE_TTL = 86400;
 
     private const CACHE_PREFIX = 'tackquote_enforce_price_';
 
@@ -101,6 +118,16 @@ class PriceResolver
     private $json;
 
     /**
+     * @var ServerCapabilities
+     */
+    private $capabilities;
+
+    /**
+     * @var array<int, bool> Store id -> whether the cart route is used in this PHP request.
+     */
+    private $together = [];
+
+    /**
      * @var array<string, array{prices: array<string, float>, fallback: bool}>
      */
     private $memo = [];
@@ -110,17 +137,53 @@ class PriceResolver
      * @param AnswerMapper $mapper
      * @param CacheInterface $cache
      * @param Json $json
+     * @param ServerCapabilities $capabilities
      */
     public function __construct(
         StorefrontClient $client,
         AnswerMapper $mapper,
         CacheInterface $cache,
-        Json $json
+        Json $json,
+        ServerCapabilities $capabilities
     ) {
         $this->client = $client;
         $this->mapper = $mapper;
         $this->cache = $cache;
         $this->json = $json;
+        $this->capabilities = $capabilities;
+    }
+
+    /**
+     * Whether this store's carts are priced whole, a product's options counting together.
+     *
+     * A route that worked in the last day is used without asking the ping again: a ping that
+     * fails for a minute must not move a cart to other prices.
+     *
+     * @param int $storeId
+     * @return bool
+     */
+    public function countsTogether(int $storeId): bool
+    {
+        if (!isset($this->together[$storeId])) {
+            $this->together[$storeId] = (bool) $this->cache->load($this->cartRouteKey($storeId))
+                || $this->capabilities->supports(ServerCapabilities::CART_OPTION_PRICES, $storeId, true);
+        }
+
+        return $this->together[$storeId];
+    }
+
+    /**
+     * The server just priced a product's options together, so the cart does too.
+     *
+     * Called by the size grid as well (Model\OptionGrid\GridService): a ping that fails between
+     * the grid and the cart must not make the two disagree.
+     *
+     * @param int $storeId
+     * @return void
+     */
+    public function rememberTogether(int $storeId): void
+    {
+        $this->cache->save('1', $this->cartRouteKey($storeId), [self::CONFIG_CACHE_TAG], self::CART_ROUTE_TTL);
     }
 
     /**
@@ -144,7 +207,8 @@ class PriceResolver
         ksort($byKey, SORT_STRING);
 
         $storeId = (int) $buyer['storeId'];
-        $key = $this->cacheKey($buyer, array_keys($byKey));
+        $together = $this->countsTogether($storeId);
+        $key = $this->cacheKey($buyer, array_keys($byKey)) . ($together ? '_cart' : '');
 
         if (!$fresh) {
             if (isset($this->memo[$key])) {
@@ -155,8 +219,12 @@ class PriceResolver
                 return $this->memo[$key] = $cached;
             }
             if ($this->cache->load($this->throttledKey($storeId)) || $this->cache->load($key . '_failed')) {
-                return $this->memo[$key] = self::FALLBACK;
+                return $this->memo[$key] = $this->kept($key);
             }
+        }
+
+        if ($together) {
+            return $this->memo[$key] = $this->resolveCart($buyer, $byKey, $key);
         }
 
         $truncated = count($byKey) > StorefrontClient::RESOLVE_MAX_ITEMS;
@@ -182,15 +250,92 @@ class PriceResolver
             }
         }
 
-        $result = ['prices' => $prices, 'fallback' => $truncated];
-        $this->cache->save(
-            (string) $this->json->serialize($result),
-            $key,
-            [DataProvider::CACHE_TAG],
-            self::CACHE_TTL
-        );
+        return $this->memo[$key] = $this->remember($key, ['prices' => $prices, 'fallback' => $truncated]);
+    }
 
-        return $this->memo[$key] = $result;
+    /**
+     * The whole cart in one call. See OPTIONS COUNT TOGETHER in the class docblock.
+     *
+     * @param array{storeId:int,customerId:int,email:string,currency:string} $buyer
+     * @param array<string,array{sku:string,quantity:int}> $byKey Lines by lineKey().
+     * @param string $key Cache id.
+     * @return array{prices: array<string, float>, fallback: bool}
+     */
+    private function resolveCart(array $buyer, array $byKey, string $key): array
+    {
+        $storeId = (int) $buyer['storeId'];
+        $units = [];
+        foreach ($byKey as $line) {
+            // The same SKU on two lines (on its own and as a configurable's option) is one product.
+            $units[$line['sku']] = ($units[$line['sku']] ?? 0) + $line['quantity'];
+        }
+        $asked = [];
+        foreach (array_slice($units, 0, StorefrontClient::CART_MAX_ITEMS, true) as $sku => $quantity) {
+            // PHP turns a numeric SKU used as a key into an int; the API takes a string.
+            $asked[] = ['sku' => (string) $sku, 'quantity' => $quantity];
+        }
+
+        $currency = strtoupper(trim((string) $buyer['currency']));
+        $answer = $this->client->cartPricing($asked, $buyer['email'], $currency, $storeId);
+        if (!$answer['ok']) {
+            if (in_array((int) $answer['status'], [400, 403, 404], true)) {
+                // An older server than the list said, or one that no longer offers this. The
+                // next PHP request asks the ping again and may use the older route.
+                $this->cache->remove($this->cartRouteKey($storeId));
+                $this->capabilities->forget($storeId);
+            }
+
+            return $this->fail($key, $storeId, (int) $answer['status']);
+        }
+        $this->rememberTogether($storeId);
+
+        $bySku = $this->mapper->cartPrices($answer['data'] ?? null);
+        $prices = [];
+        foreach ($byKey as $lineKey => $line) {
+            if (isset($bySku[$line['sku']])) {
+                $prices[$lineKey] = $bySku[$line['sku']];
+            }
+        }
+
+        return $this->remember($key, ['prices' => $prices, 'fallback' => count($units) > count($asked)]);
+    }
+
+    /**
+     * Cache an answer for CACHE_TTL and return it.
+     *
+     * @param string $key
+     * @param array $result What resolve() answers.
+     * @return array{prices: array<string, float>, fallback: bool}
+     */
+    private function remember(string $key, array $result): array
+    {
+        $json = (string) $this->json->serialize($result);
+        $this->cache->save($json, $key, [DataProvider::CACHE_TAG], self::CACHE_TTL);
+        $this->cache->save($json, $key . '_kept', [DataProvider::CACHE_TAG], self::KEPT_TTL);
+
+        return $result;
+    }
+
+    /**
+     * The last good answer for this cart, or the fallback.
+     *
+     * @param string $key
+     * @return array{prices: array<string, float>, fallback: bool}
+     */
+    private function kept(string $key): array
+    {
+        return $this->decode($this->cache->load($key . '_kept')) ?? self::FALLBACK;
+    }
+
+    /**
+     * Where "the cart route works on this store view" is remembered.
+     *
+     * @param int $storeId
+     * @return string
+     */
+    private function cartRouteKey(int $storeId): string
+    {
+        return self::CACHE_PREFIX . 'cart_route_' . $storeId;
     }
 
     /**
@@ -218,7 +363,7 @@ class PriceResolver
     }
 
     /**
-     * Record a failure and return the fallback answer.
+     * Record a failure and return the last good answer, or the fallback.
      *
      * @param string $key
      * @param int $storeId
@@ -237,7 +382,7 @@ class PriceResolver
         }
         $this->cache->save('1', $key . '_failed', [DataProvider::CACHE_TAG], self::FAILURE_BACKOFF_TTL);
 
-        return self::FALLBACK;
+        return $this->kept($key);
     }
 
     /**

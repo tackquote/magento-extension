@@ -41,10 +41,15 @@ class WarmServerCapabilitiesTest extends TestCase
     /** @var LoggerInterface&MockObject */
     private $logger;
 
+    /** @var array<int, string> Store views that share a key. */
+    private $keyOf = [];
+
     protected function setUp(): void
     {
         $this->storeManager = $this->createMock(StoreManagerInterface::class);
         $this->config = $this->createMock(Config::class);
+        $this->config->method('getCredentialsHash')
+            ->willReturnCallback(fn ($id) => $this->keyOf[$id] ?? 'key ' . $id);
         $this->capabilities = $this->createMock(ServerCapabilities::class);
         $this->logger = $this->createMock(LoggerInterface::class);
     }
@@ -76,10 +81,8 @@ class WarmServerCapabilitiesTest extends TestCase
             return $storeId !== 3;
         });
         $warmed = [];
-        $this->capabilities->method('refresh')->willReturnCallback(static function ($storeId) use (&$warmed) {
+        $this->capabilities->method('refreshIfDue')->willReturnCallback(static function ($storeId) use (&$warmed) {
             $warmed[] = $storeId;
-
-            return ['attachments'];
         });
 
         $this->job()->execute();
@@ -92,13 +95,11 @@ class WarmServerCapabilitiesTest extends TestCase
         $this->stores([1 => true, 2 => true]);
         $this->config->method('isConfigured')->willReturn(true);
         $warmed = [];
-        $this->capabilities->method('refresh')->willReturnCallback(static function ($storeId) use (&$warmed) {
+        $this->capabilities->method('refreshIfDue')->willReturnCallback(static function ($storeId) use (&$warmed) {
             if ($storeId === 1) {
                 throw new \RuntimeException('store config unreadable');
             }
             $warmed[] = $storeId;
-
-            return [];
         });
         $this->logger->expects(self::once())->method('warning')
             ->with(self::stringContains('store 1'));
@@ -106,5 +107,20 @@ class WarmServerCapabilitiesTest extends TestCase
         $this->job()->execute();
 
         self::assertSame([2], $warmed);
+    }
+
+    public function testStoreViewsWithOneKeyAreAskedOnce(): void
+    {
+        $this->stores([1 => true, 2 => true, 3 => true]);
+        $this->config->method('isConfigured')->willReturn(true);
+        $this->keyOf = [1 => 'shared', 3 => 'shared'];
+        $seen = [];
+        $this->capabilities->method('refreshIfDue')->willReturnCallback(static function ($storeId) use (&$seen) {
+            $seen[] = $storeId;
+        });
+
+        $this->job()->execute();
+
+        self::assertSame([1, 2], $seen);
     }
 }

@@ -153,6 +153,22 @@ class AnswerMapperTest extends TestCase
         );
     }
 
+    public function testOrderTotalLimitsReadEveryRuleOfTheCart(): void
+    {
+        $rule = ['limitType' => 'order_total', 'min' => 500, 'max' => null, 'currency' => null];
+        $mapper = new AnswerMapper();
+
+        // A company's rule is not on the product page: `limits` says none.
+        self::assertSame(
+            [['min' => 500.0, 'max' => null]],
+            $mapper->orderTotalLimits(['status' => 'none', 'cartRules' => [$rule]], 'USD')
+        );
+        self::assertSame(
+            [],
+            $mapper->orderTotalLimits(['status' => 'limited', 'limits' => [$rule], 'cartRules' => []], 'USD')
+        );
+    }
+
     public function testOrderTotalLimitsNeedALimitedAnswer(): void
     {
         $mapper = new AnswerMapper();

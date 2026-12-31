@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Model\Api\StorefrontClient;
 use TackQuote\Quotes\Model\Enforce\AnswerMapper;
 use TackQuote\Quotes\Model\Enforce\PriceResolver;
+use TackQuote\Quotes\Model\ServerCapabilities;
 
 /**
  * @covers \TackQuote\Quotes\Model\Enforce\PriceResolver
@@ -95,7 +96,14 @@ class PriceResolverTest extends TestCase
 
     private function resolver(): PriceResolver
     {
-        return new PriceResolver($this->client, new AnswerMapper(), $this->cache(), new Json());
+        // An older server: it lists nothing, and every line is priced on its own quantity.
+        return new PriceResolver(
+            $this->client,
+            new AnswerMapper(),
+            $this->cache(),
+            new Json(),
+            $this->createMock(ServerCapabilities::class)
+        );
     }
 
     public function testEveryLineGoesOutInOneRequestAtItsOwnQuantityAndDuplicatesOnce(): void
@@ -251,7 +259,7 @@ class PriceResolverTest extends TestCase
         self::assertSame([], $this->resolveCalls);
     }
 
-    public function testFreshIgnoresTheBackOffAndAFreshFailureNeverServesTheOldPrice(): void
+    public function testAFreshFailureServesTheLastGoodAnswerForTheSameCartOnly(): void
     {
         $resolver = $this->resolver();
         $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]]);
@@ -259,8 +267,25 @@ class PriceResolverTest extends TestCase
 
         $fresh = $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]], true);
 
-        self::assertSame(['prices' => [], 'fallback' => true], $fresh);
+        self::assertSame([AnswerMapper::lineKey('A', 2) => 7.5], $fresh['prices']);
+        self::assertFalse($fresh['fallback'], 'the price the buyer was shown, still confirmed');
         self::assertSame($fresh, $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]]));
+
+        $none = ['prices' => [], 'fallback' => true];
+        self::assertSame($none, $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 3]], true));
+        self::assertSame(
+            $none,
+            $resolver->resolve(['currency' => 'EUR'] + self::BUYER, [['sku' => 'A', 'quantity' => 2]], true)
+        );
+        $key = $resolver->cacheKey(self::BUYER, [AnswerMapper::lineKey('A', 2)]);
+        self::assertSame(PriceResolver::KEPT_TTL, $this->cacheTtl[$key . '_kept']);
+        self::assertSame(300, PriceResolver::KEPT_TTL);
+
+        // The one-minute copy has expired and TackQuote is left alone for a moment.
+        unset($this->cacheData[$key]);
+        $this->resolveCalls = [];
+        self::assertSame($fresh, $this->resolver()->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]]));
+        self::assertSame([], $this->resolveCalls);
     }
 
     public function testMoreThanFiftyLinesAsksForFiftyAndReportsAFallback(): void

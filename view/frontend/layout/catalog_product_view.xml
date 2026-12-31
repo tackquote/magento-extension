@@ -51,5 +51,19 @@
                    template="TackQuote_Quotes::b2b-display.phtml"
                    after="product.info.price"/>
         </referenceContainer>
+        <!--
+          The size and color grid: across the page, under the picture and the buy box and above
+          the tabs. `product.info.details` is a child of `content`
+          (vendor/magento/module-catalog/view/frontend/layout/catalog_product_view.xml), so
+          `before` names a real sibling. The block renders an empty element; see
+          Block/OptionGrid.php. UNVERIFIED on a custom theme that moves or removes
+          product.info.details: the block then falls to the end of the content.
+        -->
+        <referenceContainer name="content">
+            <block class="TackQuote\Quotes\Block\OptionGrid"
+                   name="tackquote.option.grid"
+                   template="TackQuote_Quotes::option-grid.phtml"
+                   before="product.info.details"/>
+        </referenceContainer>
     </body>
 </page>

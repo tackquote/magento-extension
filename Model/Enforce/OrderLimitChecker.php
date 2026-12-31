@@ -2,9 +2,10 @@
 /**
  * Refuses a cart change or an order that breaks a TackQuote order limit.
  *
- * WHICH LIMITS — the quantity bound the product page's notice states, read by the display's own
- * mapper (Model\B2bDisplay\ResponseMapper::orderLimit(): the first `product_qty` /
- * `per_product_qty` rule with a bound), and, at order submit only, every `order_total` rule in
+ * WHICH LIMITS — every `product_qty` / `per_product_qty` rule TackQuote names for a cart
+ * (Model\B2bDisplay\ResponseMapper::cartRules()); from an older TackQuote, which names none, the
+ * bound the product page's notice states (orderLimit(), the first such rule). At order submit
+ * only, also every `order_total` rule in
  * the cart's currency (or with no currency), which is money and is compared with the order's
  * grand total, the figure TackQuote's own evaluation calls the order total
  * (order-limits/company-order-limits.ts:189-196 compares `cart.total`). `order_item_count` and
@@ -14,15 +15,24 @@
  * HOW QUANTITIES ARE COUNTED — summed per SKU across the cart's visible lines, because the same
  * product can sit on several lines and checking each alone would refuse 10 + 20 against a
  * minimum of 25 that the buyer has met (WooCommerce Tack_B2B_Notices::order_limit_violations()).
+ * A rule on a whole product counts all its sizes and colors together (checks()). Its minimum does
+ * not refuse ADDING one size, because the others may follow; a changed quantity and the order
+ * submit check it. A cart that is already outside a limit is told so on the cart page and stopped at
+ * the checkout (cartProblems()).
  * A SKU whose total is zero (removed) is not checked: a minimum applies to what is ordered.
  *
  * WHEN — adding a product (assertAdd), changing line quantities (assertItemQuantities), and
  * order submit (assertCart). A cart change checks only the SKUs it touches, so an unrelated line
- * below its minimum never blocks adding something else; the order submit checks everything.
+ * below its own minimum never blocks adding something else (its units still count toward a rule
+ * on the product both belong to); the order submit checks everything.
+ * Lowering a quantity that is over its maximum is accepted even when it stays over.
  *
  * WORDING — "<product>: <the notice's own sentence>" and then what is TRUE of the cart, the
- * sentence coming from Model\B2bDisplay\Presenter::limitSentence(), so the refusal repeats
- * exactly what the product page said. A refused add or quantity change leaves the cart as it
+ * sentence coming from Model\B2bDisplay\Presenter::limitSentence(). For a product with options it
+ * also says what the limit counts: a rule on one option names it, "Tee (Black, S): Order between 3
+ * and 10 units.", and a rule on the whole product says "across all options". The size grid puts the
+ * option before the message itself, so there the name is left out (unnamed()).
+ * A refused add or quantity change leaves the cart as it
  * was, so it does not claim the refused total is in the cart (devstore Q/A finding #9):
  * "You tried to add 1." (with "You have 4 in your cart and" before it when the cart already
  * holds some), "You asked for 60." for a quantity change, and "You have 60 in your cart." only
@@ -50,6 +60,12 @@ use TackQuote\Quotes\Model\Config;
 
 class OrderLimitChecker
 {
+    /** Different SKUs up to which the cart page and the checkout page ask TackQuote. */
+    public const PAGE_SKUS = 30;
+
+    /** The kinds of limit a cart is checked against; any other kind is not applied by this store. */
+    public const ENFORCED_TYPES = ['product_qty', 'per_product_qty', 'order_total'];
+
     /** Money closer than this is equal. */
     private const MONEY_EPSILON = 0.00005;
 
@@ -89,6 +105,18 @@ class OrderLimitChecker
     private $priceCurrency;
 
     /**
+     * @var ChosenOption
+     */
+    private $chosenOption;
+
+    /**
+     * Whether a message starts with the product's name.
+     *
+     * @var bool
+     */
+    private $named = true;
+
+    /**
      * @param Config $config
      * @param Eligibility $eligibility
      * @param OrderLimitProvider $provider
@@ -96,6 +124,7 @@ class OrderLimitChecker
      * @param AnswerMapper $answerMapper
      * @param Presenter $presenter
      * @param PriceCurrencyInterface $priceCurrency
+     * @param ChosenOption $chosenOption
      */
     public function __construct(
         Config $config,
@@ -104,7 +133,8 @@ class OrderLimitChecker
         ResponseMapper $responseMapper,
         AnswerMapper $answerMapper,
         Presenter $presenter,
-        PriceCurrencyInterface $priceCurrency
+        PriceCurrencyInterface $priceCurrency,
+        ChosenOption $chosenOption
     ) {
         $this->config = $config;
         $this->eligibility = $eligibility;
@@ -113,6 +143,23 @@ class OrderLimitChecker
         $this->answerMapper = $answerMapper;
         $this->presenter = $presenter;
         $this->priceCurrency = $priceCurrency;
+        $this->chosenOption = $chosenOption;
+    }
+
+    /**
+     * Add to the cart for a page that names the option beside the message.
+     *
+     * @param callable $adding
+     * @return void
+     */
+    public function unnamed(callable $adding): void
+    {
+        $this->named = false;
+        try {
+            $adding();
+        } finally {
+            $this->named = true;
+        }
     }
 
     /**
@@ -122,25 +169,34 @@ class OrderLimitChecker
      * @param string $sku
      * @param float $qty
      * @param string $name
+     * @param int|null $replaces The cart line this one takes the place of (its options were edited).
+     * @param callable|null $option The chosen option in words, asked only for a refusal.
      * @return void
      * @throws LocalizedException
      */
-    public function assertAdd(Quote $quote, string $sku, float $qty, string $name): void
-    {
+    public function assertAdd(
+        Quote $quote,
+        string $sku,
+        float $qty,
+        string $name,
+        ?int $replaces = null,
+        ?callable $option = null
+    ): void {
         $buyer = $this->buyer($quote);
         $sku = trim($sku);
         if ($buyer === null || $sku === '') {
             return;
         }
 
-        $totals = $this->totals($quote, []);
+        $totals = $this->totals($quote, $replaces === null ? [] : [(string) $replaces => 0.0]);
         $totals[$sku] = [
             'qty' => ($totals[$sku]['qty'] ?? 0.0) + $qty,
             'name' => $totals[$sku]['name'] ?? $name,
+            'option' => $totals[$sku]['option'] ?? $option,
         ];
 
         // The add is refused, so the cart keeps only what it already held.
-        $said = function (float $total) use ($qty): string {
+        $said = $replaces !== null ? $this->saidOfAChange() : function (float $total) use ($qty): string {
             $inCart = $total - $qty;
 
             return $inCart > 0
@@ -151,7 +207,7 @@ class OrderLimitChecker
                 )
                 : (string) __('You tried to add %1.', $this->quantity($qty));
         };
-        $this->refuse($this->quantityViolations($buyer, [$sku => $totals[$sku]], $said));
+        $this->refuse($this->quantityViolations($buyer, $totals, [$sku => true], $said, true));
     }
 
     /**
@@ -186,11 +242,71 @@ class OrderLimitChecker
         $totals = $this->totals($quote, $quantities);
         $this->refuse($this->quantityViolations(
             $buyer,
-            array_intersect_key($totals, $touched),
-            function (float $total): string {
-                return (string) __('You asked for %1.', $this->quantity($total));
-            }
+            $totals,
+            $touched,
+            $this->saidOfAChange(),
+            false,
+            $this->totals($quote, [])
         ));
+    }
+
+    /**
+     * What a refused quantity change would have made of the cart.
+     *
+     * @return callable
+     */
+    private function saidOfAChange(): callable
+    {
+        return function (float $total, bool $several): string {
+            return $several
+                ? (string) __('With this change you would have %1 in your cart.', $this->quantity($total))
+                : (string) __('You asked for %1.', $this->quantity($total));
+        };
+    }
+
+    /**
+     * What the cart page says and the checkout stops for: every quantity bound the cart breaks.
+     *
+     * A cart can be over a limit without a refusal: lines a visitor added before signing in, or a
+     * rule made after they were added. Order totals wait for the order, when shipping is known.
+     * One request to TackQuote per SKU could keep a page waiting, so a cart of more than PAGE_SKUS
+     * different SKUs is checked when the order is placed, and the first lookup that fails ends
+     * the asking: what TackQuote answered until then is still checked.
+     *
+     * @param Quote $quote
+     * @return string[]
+     */
+    public function cartProblems(Quote $quote): array
+    {
+        $buyer = $this->buyer($quote);
+        $totals = $buyer === null ? [] : $this->totals($quote, []);
+        if ($buyer === null || count($totals) > self::PAGE_SKUS) {
+            return [];
+        }
+
+        $asked = [];
+        foreach (array_filter($totals, static function (array $line): bool {
+            return $line['qty'] > 0;
+        }) as $sku => $line) {
+            $asked[$sku] = $line;
+            if ($this->provider->forSku($buyer, (string) $sku) === null) {
+                break;
+            }
+        }
+
+        return $this->quantityViolations($buyer, $asked, null, $this->saidOfTheCart());
+    }
+
+    /**
+     * What is in the cart now.
+     *
+     * @return callable
+     */
+    private function saidOfTheCart(): callable
+    {
+        return function (float $total): string {
+            return (string) __('You have %1 in your cart.', $this->quantity($total));
+        };
     }
 
     /**
@@ -208,9 +324,7 @@ class OrderLimitChecker
         }
 
         $totals = $this->totals($quote, []);
-        $messages = $this->quantityViolations($buyer, $totals, function (float $total): string {
-            return (string) __('You have %1 in your cart.', $this->quantity($total));
-        });
+        $messages = $this->quantityViolations($buyer, $totals, null, $this->saidOfTheCart());
 
         $bounds = [];
         foreach (array_keys($totals) as $sku) {
@@ -259,7 +373,7 @@ class OrderLimitChecker
      *
      * @param Quote $quote
      * @param array<string,float> $overrides [item id => quantity]
-     * @return array<string, array{qty: float, name: string}>
+     * @return array<string, array{qty: float, name: string, option: callable}>
      */
     private function totals(Quote $quote, array $overrides): array
     {
@@ -277,6 +391,9 @@ class OrderLimitChecker
             $totals[$sku] = [
                 'qty' => ($totals[$sku]['qty'] ?? 0.0) + max(0.0, $qty),
                 'name' => $totals[$sku]['name'] ?? (string) $item->getName(),
+                'option' => $totals[$sku]['option'] ?? function () use ($item): string {
+                    return $this->chosenOption->ofItem($item);
+                },
             ];
         }
 
@@ -284,39 +401,164 @@ class OrderLimitChecker
     }
 
     /**
-     * One sentence per SKU whose total breaks its bound.
+     * One sentence per rule the quantities break.
      *
      * @param array{storeId:int,customerId:int,email:string,currency:string} $buyer
-     * @param array<string,array{qty:float,name:string}> $totals
-     * @param callable $said What is true of the cart for a refused total: float => sentence.
+     * @param array<string,array{qty:float,name:string,option:callable|null}> $totals The whole cart, as it would be.
+     * @param array<string,true>|null $touched The SKUs that change; null checks the whole cart.
+     * @param callable $said What is true of the cart: (float total, bool several SKUs) => sentence.
+     * @param bool $adding An option is being added: the others can still meet a product's minimum.
+     * @param array<string,array{qty:float,name:string}>|null $now The cart before the change: bringing a
+     *        quantity down toward its maximum is not refused, the cart page still states the limit.
      * @return string[]
      */
-    private function quantityViolations(array $buyer, array $totals, callable $said): array
-    {
+    private function quantityViolations(
+        array $buyer,
+        array $totals,
+        ?array $touched,
+        callable $said,
+        bool $adding = false,
+        ?array $now = null
+    ): array {
         $messages = [];
-        foreach ($totals as $sku => $line) {
-            $qty = $line['qty'];
-            if ($qty <= 0) {
-                continue;
+        foreach ($this->checks($buyer, $totals, $touched) as $check) {
+            $min = $check['complete'] && !($adding && $check['whole']) ? $check['min'] : null;
+            $below = $min !== null && $check['qty'] < $min;
+            $above = $check['max'] !== null && $check['qty'] > $check['max'];
+            if ($above && $now !== null) {
+                $above = $check['qty'] >= array_sum(
+                    array_column(array_intersect_key($now, array_flip($check['skus'])), 'qty')
+                );
             }
-            $limit = $this->responseMapper->orderLimit($this->provider->forSku($buyer, (string) $sku));
-            if ($limit === null) {
-                continue;
-            }
-            $below = $limit['min'] !== null && $qty < $limit['min'];
-            $above = $limit['max'] !== null && $qty > $limit['max'];
             if (!$below && !$above) {
                 continue;
             }
-            $messages[] = (string) __(
-                '%1: %2 %3',
-                $line['name'] !== '' ? $line['name'] : (string) $sku,
-                $this->presenter->limitSentence($limit),
-                $said($qty)
-            );
+            $messages[] = $this->message($check, $totals, $said);
         }
 
-        return $messages;
+        return array_values(array_unique($messages));
+    }
+
+    /**
+     * What one broken rule says.
+     *
+     * @param array $check
+     * @param array<string,array{qty:float,name:string,option:callable|null}> $totals
+     * @param callable $said
+     * @return string
+     */
+    private function message(array $check, array $totals, callable $said): string
+    {
+        $sku = (string) $check['skus'][0];
+        $name = $totals[$sku]['name'] !== '' ? $totals[$sku]['name'] : $sku;
+        $option = $totals[$sku]['option'] !== null ? $totals[$sku]['option']() : '';
+        $several = count($check['skus']) > 1;
+        if ($option !== '') {
+            $check['counts'] = $check['whole'] || $several ? Presenter::ALL_OPTIONS : Presenter::ONE_OPTION;
+            $name .= $check['counts'] === Presenter::ONE_OPTION ? ' (' . $option . ')' : '';
+        }
+        $sentence = $this->presenter->limitSentence($check);
+        $cart = $said($check['qty'], $several);
+
+        return $this->named ? (string) __('%1: %2 %3', $name, $sentence, $cart) : $sentence . ' ' . $cart;
+    }
+
+    /**
+     * What to compare: each rule once, with the quantity it counts.
+     *
+     * A rule on a whole product is answered for each of its sizes and colors with the same
+     * `group`; their quantities are added up, as on a quote. A rule without a group holds one
+     * SKU. An older TackQuote sends no `cartRules`: then the page's first quantity rule holds
+     * each SKU, as before.
+     *
+     * The rest of the cart is asked about only when it can decide a group. `complete` is false
+     * when a SKU got no answer: it might be another size, so an unmet minimum refuses nothing.
+     *
+     * @param array{storeId:int,customerId:int,email:string,currency:string} $buyer
+     * @param array<string,array{qty:float,name:string}> $totals
+     * @param array<string,true>|null $touched
+     * @return array<string, array>
+     */
+    private function checks(array $buyer, array $totals, ?array $touched): array
+    {
+        $totals = array_filter($totals, static function (array $line): bool {
+            return $line['qty'] > 0;
+        });
+        $checks = [];
+        $complete = true;
+        foreach ($touched === null ? $totals : array_intersect_key($totals, $touched) as $sku => $line) {
+            $answer = $this->provider->forSku($buyer, (string) $sku);
+            $complete = $complete && $answer !== null;
+            foreach ($this->rules($answer) as $index => $rule) {
+                $key = $rule['group'] !== '' ? 'group ' . $rule['group'] : 'sku ' . $sku . ' ' . $index;
+                $checks[$key] = ($checks[$key] ?? []) + $rule + ['qty' => 0.0, 'skus' => []];
+                $checks[$key]['qty'] += $line['qty'];
+                $checks[$key]['skus'][] = (string) $sku;
+            }
+        }
+
+        $others = $touched === null ? [] : array_diff_key($totals, $touched);
+        if ($others !== [] && $this->othersDecide($checks, array_sum(array_column($totals, 'qty')))) {
+            foreach ($others as $sku => $line) {
+                $answer = $this->provider->forSku($buyer, (string) $sku);
+                $complete = $complete && $answer !== null;
+                foreach ($this->rules($answer) as $rule) {
+                    $key = 'group ' . $rule['group'];
+                    if ($rule['group'] !== '' && isset($checks[$key])) {
+                        $checks[$key]['qty'] += $line['qty'];
+                        $checks[$key]['skus'][] = (string) $sku;
+                    }
+                }
+            }
+        }
+        foreach ($checks as $key => $check) {
+            $checks[$key]['complete'] = $complete || $check['group'] === '';
+        }
+
+        return $checks;
+    }
+
+    /**
+     * Whether the cart's other lines can change the verdict on a group.
+     *
+     * They cannot when the group's minimum is met without them and the whole cart is within
+     * its maximum. Saves a request per line on an ordinary add.
+     *
+     * @param array[] $checks
+     * @param float $wholeCart
+     * @return bool
+     */
+    private function othersDecide(array $checks, float $wholeCart): bool
+    {
+        foreach ($checks as $check) {
+            if ($check['group'] !== ''
+                && (($check['min'] !== null && $check['qty'] < $check['min'])
+                    || ($check['max'] !== null && $wholeCart > $check['max']))
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The quantity rules in one SKU's answer.
+     *
+     * @param array|null $answer
+     * @return array<int, array{min: int|null, max: int|null, group: string, whole: bool}>
+     */
+    private function rules(?array $answer): array
+    {
+        $rules = $this->responseMapper->cartRules($answer);
+        if ($rules !== null) {
+            return $rules;
+        }
+        $limit = $this->responseMapper->orderLimit($answer);
+
+        return $limit === null
+            ? []
+            : [['min' => $limit['min'], 'max' => $limit['max'], 'group' => '', 'whole' => false]];
     }
 
     /**

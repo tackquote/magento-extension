@@ -84,9 +84,16 @@ class StorefrontClient
 
     /**
      * The batched cart-pricing route; a POST outside `/storefront/v1`, so it is not one of
-     * ROUTES. The only other path this client will call.
+     * ROUTES.
      */
     public const PATH_RESOLVE_PRICING = '/storefront-pricing/resolve';
+
+    /** The two pricing routes a newer server lists in its ping; see cartPricing() and optionGrid(). */
+    public const PATH_CART_PRICING = '/storefront-pricing/cart';
+    public const PATH_OPTION_GRID = '/storefront-pricing/option-grid';
+
+    /** The server's cap on one cart request (PriceStoreCartDto `@ArrayMaxSize(500)`). */
+    public const CART_MAX_ITEMS = 500;
 
     /**
      * The server's cap on one resolve request (ResolveStorefrontPricingDto `@ArrayMaxSize(50)`,
@@ -106,6 +113,12 @@ class StorefrontClient
      * because the call holds a PHP worker. The WooCommerce plugin uses 15 s too.
      */
     private const UPLOAD_TIMEOUT_SECONDS = 15;
+
+    /**
+     * After one lookup that got no answer, the other lookups of the same PHP request do not wait
+     * as well. Counted in seconds for a long-running worker. File uploads are always tried.
+     */
+    private const SILENT_SECONDS = 30;
 
     /**
      * A product page is waiting on this (through the browser's background request). Past
@@ -140,6 +153,11 @@ class StorefrontClient
      * @var PluginHeaders
      */
     private $pluginHeaders;
+
+    /**
+     * @var int Unix time until which nothing is asked, after a lookup that got no answer.
+     */
+    private $silentUntil = 0;
 
     /**
      * @param Config $config
@@ -185,7 +203,7 @@ class StorefrontClient
         }
 
         $apiKey = $this->config->getApiKey($storeId);
-        if ($apiKey === '') {
+        if ($apiKey === '' || time() < $this->silentUntil) {
             return ['ok' => false, 'status' => 0];
         }
 
@@ -221,6 +239,7 @@ class StorefrontClient
             $curl->get($url);
         } catch (\Exception $e) {
             $this->logger->warning(sprintf('TackQuote storefront %s request failed to complete.', $route));
+            $this->silentUntil = time() + self::SILENT_SECONDS;
 
             return ['ok' => false, 'status' => 0];
         }
@@ -399,6 +418,87 @@ class StorefrontClient
             $lines[] = ['sku' => $sku, 'quantity' => $quantity];
         }
 
+        return $this->postPricing(
+            self::PATH_RESOLVE_PRICING,
+            ['buyerEmail' => trim($buyerEmail), 'items' => $lines],
+            $apiKey,
+            $storeId
+        );
+    }
+
+    /**
+     * Price the whole cart in one call: `POST /storefront-pricing/cart`.
+     *
+     * The options of one product count together toward a quantity discount. Only when the
+     * ping lists ServerCapabilities::CART_OPTION_PRICES. Which SKUs are one product is read from
+     * the seller's catalogue, never sent. WIRE CONTRACT, tack
+     * apps/api/src/modules/pricing-rules/storefront-pricing.controller.ts (`cart`):
+     *
+     *   body {buyerEmail, currency?: ISO 4217, items: [{sku (<=128), quantity >= 1}] (1..500)}
+     *   -> 200 {buyerMatched, items: [{sku, quantity, unitPrice|null, source, accountPrice?}]}
+     *
+     * A price in another currency than the one sent comes back null, never converted.
+     *
+     * @param array<int,array{sku:string,quantity:int}> $items Each SKU once.
+     * @param string $buyerEmail The signed-in customer's own email address.
+     * @param string $currency What the cart charges in.
+     * @param int|null $storeId
+     * @return array{ok: bool, status: int, data?: array}
+     */
+    public function cartPricing(array $items, string $buyerEmail, string $currency, ?int $storeId = null): array
+    {
+        $apiKey = $this->config->getApiKey($storeId);
+        if ($items === [] || count($items) > self::CART_MAX_ITEMS || trim($buyerEmail) === '' || $apiKey === ''
+            // Without a currency the answer could be in any: nothing could be charged from it.
+            || preg_match('/^[A-Z]{3}$/', $currency) !== 1
+        ) {
+            return ['ok' => false, 'status' => 0];
+        }
+
+        return $this->postPricing(
+            self::PATH_CART_PRICING,
+            ['buyerEmail' => trim($buyerEmail), 'currency' => $currency, 'items' => array_values($items)],
+            $apiKey,
+            $storeId
+        );
+    }
+
+    /**
+     * Lay out, or price and check, a product's options: `POST /storefront-pricing/option-grid`.
+     *
+     * Only when the ping lists ServerCapabilities::OPTION_GRID. The body is built and bounded
+     * by Model\OptionGrid\GridService; the contract is tack
+     * apps/api/src/modules/storefront-api/store-plugin-grid.dto.ts. It adds nothing anywhere.
+     *
+     * @param array $body
+     * @param int|null $storeId
+     * @return array{ok: bool, status: int, data?: array}
+     */
+    public function optionGrid(array $body, ?int $storeId = null): array
+    {
+        $apiKey = $this->config->getApiKey($storeId);
+        if ($apiKey === '') {
+            return ['ok' => false, 'status' => 0];
+        }
+
+        return $this->postPricing(self::PATH_OPTION_GRID, $body, $apiKey, $storeId);
+    }
+
+    /**
+     * One JSON POST to a pricing route. LOGGING: the route and the HTTP status only.
+     *
+     * @param string $path
+     * @param array $body
+     * @param string $apiKey
+     * @param int|null $storeId
+     * @return array{ok: bool, status: int, data?: array}
+     */
+    private function postPricing(string $path, array $body, string $apiKey, ?int $storeId): array
+    {
+        if (time() < $this->silentUntil) {
+            return ['ok' => false, 'status' => 0];
+        }
+        $label = 'storefront-pricing ' . substr($path, (int) strrpos($path, '/') + 1);
         $curl = $this->curlFactory->create();
         $curl->setTimeout(self::RESOLVE_TIMEOUT_SECONDS);
         // setHeaders() REPLACES the header set: exactly these, and no Authorization.
@@ -411,18 +511,19 @@ class StorefrontClient
 
         try {
             $curl->post(
-                $this->config->getApiBaseUrl($storeId) . self::PATH_RESOLVE_PRICING,
-                (string) $this->json->serialize(['buyerEmail' => trim($buyerEmail), 'items' => $lines])
+                $this->config->getApiBaseUrl($storeId) . $path,
+                (string) $this->json->serialize($body)
             );
         } catch (\Exception $e) {
-            $this->logger->warning('TackQuote storefront-pricing resolve request failed to complete.');
+            $this->logger->warning(sprintf('TackQuote %s request failed to complete.', $label));
+            $this->silentUntil = time() + self::SILENT_SECONDS;
 
             return ['ok' => false, 'status' => 0];
         }
 
         $status = (int) $curl->getStatus();
         if ($status < 200 || $status >= 300) {
-            $this->logger->warning(sprintf('TackQuote storefront-pricing resolve answered HTTP %d.', $status));
+            $this->logger->warning(sprintf('TackQuote %s answered HTTP %d.', $label, $status));
 
             return ['ok' => false, 'status' => $status];
         }
@@ -437,7 +538,7 @@ class StorefrontClient
             }
         }
         if (!is_array($decoded)) {
-            $this->logger->warning('TackQuote storefront-pricing resolve answered a body that is not JSON.');
+            $this->logger->warning(sprintf('TackQuote %s answered a body that is not JSON.', $label));
 
             return ['ok' => false, 'status' => $status];
         }

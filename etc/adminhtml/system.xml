@@ -285,13 +285,16 @@
                     <comment><![CDATA[Each cart line is charged the price TackQuote holds for
                         this customer's account at that quantity, asked for the whole cart in
                         one request and asked again when the order is placed. Only a price from
-                        the customer's price book, in the cart's currency, is charged; anything
-                        else keeps Magento's price. Applies to simple, virtual and downloadable
-                        products, not to configurable or bundle lines.<br>
+                        the customer's price book or pricing rules, in the cart's currency, is
+                        charged; anything else keeps Magento's price. Applies to simple, virtual,
+                        downloadable and configurable products, not to bundles. The options of one
+                        product count together toward a quantity discount.<br>
                         Not applied when catalog prices are entered including tax
                         (Stores &gt; Configuration &gt; Sales &gt; Tax), because TackQuote prices
                         are net. If TackQuote cannot be reached when the order is placed, the
-                        store's price is charged and the order notes it.]]></comment>
+                        account price confirmed in the last 5 minutes is used. Without one, a
+                        customer who had seen an account price is asked once to review the cart
+                        at the store's price, and the order notes that price.]]></comment>
                 </field>
                 <field id="enforce_order_limits" translate="label comment" type="select" sortOrder="20"
                        showInDefault="1" showInWebsite="1" showInStore="0">
@@ -435,13 +438,33 @@
                         each) to a quote request. Each file is checked by this store, then sent
                         to TackQuote with its file name; nothing is saved in Magento.<br>
                         Shown once TackQuote confirms it accepts files, checked by Magento cron
-                        every 5 minutes.]]></comment>
+                        every hour.]]></comment>
                 </field>
             </group>
             <!--
               Wholesale account and Net terms tabs in My Account (lane MG-FORMS-TERMS).
               Mirrors the WooCommerce plugin's "Wholesale account" and "Net terms" tabs.
             -->
+            <group id="option_grid" translate="label comment" type="text" sortOrder="23"
+                   showInDefault="1" showInWebsite="1" showInStore="0">
+                <label>Storefront: size and color grid</label>
+                <comment>Shoppers type a quantity for each option of a product, then order or request a quote for all of them at once. Needs "Show Add to Quote button".</comment>
+                <field id="enabled" translate="label comment" type="select" sortOrder="10"
+                       showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Show a size and color grid on products with options</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>For configurable products, under the product and above its details. To leave one product out, set "No size grid (TackQuote)" on it. A product with a required custom option keeps the usual form.</comment>
+                </field>
+                <field id="visitor_prices" translate="label comment" type="select" sortOrder="20"
+                       showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Show store prices to visitors</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>No shows a visitor who is not signed in no price in the grid. A signed-in customer always sees the price their cart charges.</comment>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+            </group>
             <group id="forms" translate="label comment" type="text" sortOrder="50"
                    showInDefault="1" showInWebsite="1" showInStore="0">
                 <label>Forms: wholesale and net terms applications</label>

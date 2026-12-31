@@ -138,6 +138,7 @@ class Config
 
     /**
      * Whether TackQuote refused this scope's API key (a 401 with `code: api_key_invalid`).
+     *
      * Keyed by a hash of the key, so a newly saved key starts clean.
      *
      * @param int|null $storeId
@@ -148,36 +149,42 @@ class Config
         $key = $this->getApiKey($storeId);
 
         return $this->cache !== null && $key !== ''
-            && (string) $this->cache->load(self::revokedCacheKey($key)) === '1';
+            && (string) $this->cache->load($this->revokedCacheKey($key)) === '1';
     }
 
     /**
+     * Remember that TackQuote refused this API key.
+     *
      * @param string $apiKey
      * @return void
      */
     public function markKeyRevoked(string $apiKey): void
     {
         if ($this->cache !== null && $apiKey !== '') {
-            $this->cache->save('1', self::revokedCacheKey($apiKey), [], self::REVOKED_CACHE_TTL);
+            $this->cache->save('1', $this->revokedCacheKey($apiKey), [], self::REVOKED_CACHE_TTL);
         }
     }
 
     /**
+     * Forget that this API key was refused.
+     *
      * @param string $apiKey
      * @return void
      */
     public function clearKeyRevoked(string $apiKey): void
     {
         if ($this->cache !== null && $apiKey !== '') {
-            $this->cache->remove(self::revokedCacheKey($apiKey));
+            $this->cache->remove($this->revokedCacheKey($apiKey));
         }
     }
 
     /**
+     * The cache id for one API key, which never contains the key itself.
+     *
      * @param string $apiKey
      * @return string
      */
-    private static function revokedCacheKey(string $apiKey): string
+    private function revokedCacheKey(string $apiKey): string
     {
         return self::REVOKED_CACHE_PREFIX . substr(hash('sha256', $apiKey), 0, 16);
     }
@@ -250,6 +257,19 @@ class Config
         // for it. Falling back to the raw value keeps those installs working rather than
         // silently treating a valid key as absent.
         return trim($stored);
+    }
+
+    /**
+     * One value per TackQuote connection: a hash of the API base URL and the API key.
+     *
+     * Store views with the same two settings share it, and so share what TackQuote answered.
+     *
+     * @param int|null $storeId
+     * @return string
+     */
+    public function getCredentialsHash(?int $storeId = null): string
+    {
+        return hash('sha256', $this->getApiBaseUrl($storeId) . "\n" . $this->getApiKey($storeId));
     }
 
     /**

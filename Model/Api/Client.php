@@ -115,19 +115,19 @@ class Client
      * Lightweight connectivity + API-key check.
      *
      * @param int|null $storeId
-     * @return array{ok: bool, message?: string}
+     * @return array{ok: bool, capabilities?: string[], message?: string}
      */
     public function testConnection(?int $storeId = null): array
     {
-        $result = $this->request('GET', self::PATH_PING, null, $storeId);
+        $result = $this->getCapabilities($storeId);
         if ($result['ok']) {
             // Lane n10 G5: TackQuote accepts the key again, so the hidden buttons return.
             $this->config->clearKeyRevoked($this->config->getApiKey($storeId));
 
-            return ['ok' => true];
+            return $result;
         }
 
-        return ['ok' => false, 'message' => $result['message'] ?? 'Could not reach TackQuote.'];
+        return ['ok' => false, 'message' => $result['message']];
     }
 
     /**
@@ -263,6 +263,7 @@ class Client
      * @param array|null $body
      * @param int|null $storeId
      * @param string $idempotencyKey
+     * @param int|null $timeoutSeconds Null for the budget the verb gives.
      * @return array{ok: bool, data?: array, status?: int, message?: string}
      */
     private function request(
@@ -356,7 +357,8 @@ class Client
              * tell "wrong key" from "missing field" from "TackQuote is down".
              */
             $this->logger->warning(sprintf('TackQuote API error %d: %s', $status, $message));
-            $code = is_array($decoded) && isset($decoded['code']) && is_string($decoded['code']) ? $decoded['code'] : '';
+            $code = is_array($decoded) ? ($decoded['code'] ?? '') : '';
+            $code = is_string($code) ? $code : '';
             if ($status === 401 && $code === 'api_key_invalid') {
                 // Lane n10 G5: TackQuote revoked this key. Hide the storefront buttons until a
                 // Test connection succeeds or another key is saved.

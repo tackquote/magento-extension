@@ -21,6 +21,8 @@ use Magento\Framework\Controller\Result\Json as JsonResult;
 use Magento\Framework\Controller\ResultFactory;
 use TackQuote\Quotes\Model\Api\Client;
 use TackQuote\Quotes\Model\Config;
+use TackQuote\Quotes\Model\RegistrationConfigProvider;
+use TackQuote\Quotes\Model\ServerCapabilities;
 
 class Test extends Action implements HttpPostActionInterface
 {
@@ -37,15 +39,34 @@ class Test extends Action implements HttpPostActionInterface
     private $client;
 
     /**
+     * @var ServerCapabilities
+     */
+    private $capabilities;
+
+    /**
+     * @var RegistrationConfigProvider
+     */
+    private $registrationConfig;
+
+    /**
      * @param Context $context
      * @param Config $config
      * @param Client $client
+     * @param ServerCapabilities $capabilities
+     * @param RegistrationConfigProvider $registrationConfig
      */
-    public function __construct(Context $context, Config $config, Client $client)
-    {
+    public function __construct(
+        Context $context,
+        Config $config,
+        Client $client,
+        ServerCapabilities $capabilities,
+        RegistrationConfigProvider $registrationConfig
+    ) {
         parent::__construct($context);
         $this->config = $config;
         $this->client = $client;
+        $this->capabilities = $capabilities;
+        $this->registrationConfig = $registrationConfig;
     }
 
     /**
@@ -79,6 +100,10 @@ class Test extends Action implements HttpPostActionInterface
         $response = $this->client->testConnection();
 
         if (!empty($response['ok'])) {
+            // The storefront uses this answer and a fresh policy now, not at the next cron round.
+            $this->capabilities->remember((array) ($response['capabilities'] ?? []));
+            $this->registrationConfig->refresh();
+
             return $result->setData([
                 'success' => true,
                 'state' => 'connected',

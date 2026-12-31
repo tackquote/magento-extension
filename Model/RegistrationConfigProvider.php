@@ -15,10 +15,13 @@
  * READ PATH — Block\QuoteList renders the form on every storefront page and reads get():
  * Cron\WarmRegistrationConfig keeps the policy cached, and when the cache is cold (a cache
  * flush, a settings save, before the first cron run) the block asks TackQuote once instead of
- * rendering contact fields only for up to five minutes (devstore Q/A findings #2, #12). The
- * cost is bounded: the API client's 3-second read timeout, and a failure remembered for
- * FAILURE_TTL so an outage costs at most one timeout a minute per store view. getCached() is
- * still here for callers that must never ask.
+ * rendering contact fields only until the next cron run (devstore Q/A findings #2, #12). The
+ * cost is bounded: the API client's 3-second read timeout, and a failure remembered until
+ * Model\AskSchedule allows the next question. getCached() is still here for callers that must
+ * never ask.
+ *
+ * PACE: this read counts toward the seller's monthly API calls, so cron asks every EVERY
+ * seconds (30 minutes) and once per API key: store views with the same key share one entry.
  *
  * FAILURE MODE — a TackQuote outage must not take the quote button down with it. With no
  * policy the form degrades to contact fields only, which still produces a usable quote
@@ -45,12 +48,15 @@ class RegistrationConfigProvider
     private const CACHE_TAG = 'TACKQUOTE_CONFIG';
 
     /**
-     * Deliberately LONGER than the cron interval that refreshes it, so a running store
-     * never has an expiry gap: the entry is rewritten every cron tick and only actually
-     * lapses if cron itself has stopped for an hour. It is not the staleness bound — the
-     * cron interval is.
+     * Seconds between two questions, and so how old the policy can be.
      */
-    private const CACHE_TTL = 3600;
+    public const EVERY = 1800;
+
+    /**
+     * Deliberately LONGER than EVERY, so a running store never has an expiry gap: the entry
+     * only lapses when cron has stopped, or TackQuote has not answered, for two hours.
+     */
+    private const CACHE_TTL = 7200;
 
     /**
      * Marker stored when a fetch fails AND nothing is cached yet, so a broken or
@@ -58,7 +64,6 @@ class RegistrationConfigProvider
      * on-demand get() path.
      */
     private const FAILURE_MARKER = '__tackquote_unavailable__';
-    private const FAILURE_TTL = 60;
 
     /**
      * @var Client
@@ -86,31 +91,39 @@ class RegistrationConfigProvider
     private $logger;
 
     /**
+     * @var AskSchedule
+     */
+    private $schedule;
+
+    /**
      * @param Client $client
      * @param CacheInterface $cache
      * @param Json $json
      * @param Config $config
      * @param LoggerInterface $logger
+     * @param AskSchedule $schedule
      */
     public function __construct(
         Client $client,
         CacheInterface $cache,
         Json $json,
         Config $config,
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        AskSchedule $schedule
     ) {
         $this->client = $client;
         $this->cache = $cache;
         $this->json = $json;
         $this->config = $config;
         $this->logger = $logger;
+        $this->schedule = $schedule;
     }
 
     /**
      * The seller's registration policy, from cache where possible, fetching on a miss.
      *
-     * Fetches only on a miss; a failed fetch is remembered for FAILURE_TTL (see the class
-     * comment for why the storefront form uses this).
+     * Fetches only on a miss; a failed fetch is remembered until the next question is due (see
+     * the class comment for why the storefront form uses this).
      *
      * @param int|null $storeId
      * @return array<string, mixed>|null Null when TackQuote is unconfigured or unreachable.
@@ -147,6 +160,20 @@ class RegistrationConfigProvider
     }
 
     /**
+     * Ask again when it is time to (Cron\WarmRegistrationConfig, every minute).
+     *
+     * @param int|null $storeId
+     * @return void
+     */
+    public function refreshIfDue(?int $storeId = null): void
+    {
+        $credentials = $this->config->getCredentialsHash($storeId);
+        if ($this->schedule->isDue(AskSchedule::REGISTRATION, $credentials, self::EVERY)) {
+            $this->refresh($storeId);
+        }
+    }
+
+    /**
      * Fetch the policy from TackQuote and store it. Blocks on the network.
      *
      * @param int|null $storeId
@@ -161,7 +188,15 @@ class RegistrationConfigProvider
         $key = $this->cacheKey($storeId);
         $response = $this->client->getRegistrationConfig($storeId);
 
-        if (empty($response['ok']) || !is_array($response['data'] ?? null)) {
+        $answered = !empty($response['ok']) && is_array($response['data'] ?? null);
+        $wait = $this->schedule->asked(
+            AskSchedule::REGISTRATION,
+            $this->config->getCredentialsHash($storeId),
+            self::EVERY,
+            $answered ? null : (int) ($response['status'] ?? 0)
+        );
+
+        if (!$answered) {
             $existing = $this->loadEntry($storeId)['policy'];
 
             $this->logger->warning(
@@ -173,7 +208,7 @@ class RegistrationConfigProvider
             );
 
             if ($existing === null) {
-                $this->cache->save(self::FAILURE_MARKER, $key, [self::CACHE_TAG], self::FAILURE_TTL);
+                $this->cache->save(self::FAILURE_MARKER, $key, [self::CACHE_TAG], $wait);
             }
 
             return $existing;
@@ -192,15 +227,18 @@ class RegistrationConfigProvider
     /**
      * Drop the cached policy, e.g. after an admin changes the API credentials.
      *
+     * The next page or cron run then asks at once.
+     *
      * @return void
      */
     public function flush(): void
     {
         $this->cache->clean([self::CACHE_TAG]);
+        $this->schedule->askNow(AskSchedule::REGISTRATION);
     }
 
     /**
-     * Read one store's cache entry.
+     * Read the cache entry a store view uses.
      *
      * `hit` distinguishes "we know the policy is unavailable" (the failure marker, a hit
      * with a null policy) from "we have not looked yet" (a miss). Without that distinction
@@ -233,13 +271,13 @@ class RegistrationConfigProvider
     }
 
     /**
-     * Cache identifier for one store view's policy.
+     * Cache identifier of the policy for a store view's API key.
      *
      * @param int|null $storeId
      * @return string
      */
     private function cacheKey(?int $storeId): string
     {
-        return self::CACHE_KEY_PREFIX . ($storeId ?? 0);
+        return self::CACHE_KEY_PREFIX . $this->config->getCredentialsHash($storeId);
     }
 }

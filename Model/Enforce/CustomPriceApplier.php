@@ -28,9 +28,13 @@
  * (which rebuilds the cart through Quote::addProduct() and then collects totals). At order
  * submit it is re-run with a FRESH TackQuote answer (Plugin\Quote\AccountPriceSubmitPlugin).
  *
- * WHICH LINES — simple, virtual and downloadable products only, never a child line or a line
- * with children. A configurable, bundle or grouped product's page shows no account price
- * (Controller\B2b\Display SELECTION_PRICED_TYPES), so its cart line is not charged one either;
+ * WHICH LINES — simple, virtual and downloadable products, never a child line or a line with
+ * children, with one exception: a CONFIGURABLE line, where the server prices the whole cart
+ * (PriceResolver::countsTogether()). The chosen option is a product with its own SKU, so its
+ * price is known, and the options of one product then count together. Magento charges a
+ * configurable from the parent line (AbstractItem::isChildrenCalculated() is false for it), so
+ * that is where the custom price goes. A configurable with chosen custom options keeps Magento's
+ * price: their surcharges are not in TackQuote's. Bundles are never priced here;
  * grouped products enter the cart as their simple children and are priced as such. A line whose
  * product is quote-only by its own flag is skipped, and nothing at all is charged where
  * quote-only mode hides prices from this customer: a hidden price is never charged. A
@@ -73,8 +77,18 @@ class CustomPriceApplier
      */
     public const FALLBACK_FLAG = 'tackquote_account_price_fallback';
 
+    /**
+     * `additional_data` key on a line whose account price was taken off because TackQuote could
+     * not confirm it, and the quote data key (in memory only) that says a line has one. The buyer
+     * was shown that price, so the next order attempt stops once: Plugin\Quote\AccountPriceSubmitPlugin.
+     */
+    public const UNCONFIRMED = 'tackquote_account_price_unconfirmed';
+
     /** Product types that are priced as themselves. See "WHICH LINES". */
     public const PRICED_TYPES = ['simple', 'virtual', 'downloadable'];
+
+    /** Priced as the chosen option, and only where the server prices the whole cart. */
+    private const CONFIGURABLE = 'configurable';
 
     /** Two prices closer than this are the same price (DECIMAL(12,4) columns). */
     private const PRICE_EPSILON = 0.00005;
@@ -145,14 +159,15 @@ class CustomPriceApplier
 
         $lines = [];
         if ($charging) {
-            foreach ($items as $item) {
-                $line = $item instanceof Item ? $this->line($item, $storeId) : null;
+            $together = $items !== [] && $this->resolver->countsTogether($storeId);
+            foreach ($items as $index => $item) {
+                $line = $item instanceof Item ? $this->line($item, $storeId, $together) : null;
                 if ($line !== null) {
-                    $lines[] = $line;
+                    $lines[$index] = $line;
                 }
             }
             if ($lines !== []) {
-                $resolution = $this->resolver->resolve($buyer, $lines, $fresh);
+                $resolution = $this->resolver->resolve($buyer, array_values($lines), $fresh);
                 $prices = $resolution['prices'];
                 $fallback = $resolution['fallback'];
             }
@@ -160,18 +175,60 @@ class CustomPriceApplier
         $quote->setData(self::FALLBACK_FLAG, $fallback);
 
         $changed = false;
-        foreach ($items as $item) {
+        foreach ($items as $index => $item) {
             if (!$item instanceof Item) {
                 continue;
             }
-            $line = $charging ? $this->line($item, $storeId) : null;
+            $line = $lines[$index] ?? null;
             $desired = $line !== null
                 ? ($prices[AnswerMapper::lineKey($line['sku'], $line['quantity'])] ?? null)
                 : null;
-            $changed = $this->settle($item, $desired) || $changed;
+            $changed = $this->settle($item, $desired, $fallback && $line !== null) || $changed;
         }
+        $quote->setData(self::UNCONFIRMED, $this->unconfirmed($items) !== []);
 
         return $changed;
+    }
+
+    /**
+     * The buyer is being told: the store's prices stand from here on.
+     *
+     * @param Quote $quote
+     * @return void
+     */
+    public function acknowledge(Quote $quote): void
+    {
+        foreach ($this->unconfirmed((array) $quote->getAllVisibleItems()) as $item) {
+            $this->write($item, array_diff_key((array) $this->additionalData($item), [self::UNCONFIRMED => true]));
+        }
+        $quote->setData(self::UNCONFIRMED, false);
+    }
+
+    /**
+     * The lines that lost an account price the buyer had been shown.
+     *
+     * @param array $items
+     * @return Item[]
+     */
+    private function unconfirmed(array $items): array
+    {
+        return array_filter($items, function ($item): bool {
+            return $item instanceof Item
+                && isset($this->additionalData($item)[self::UNCONFIRMED])
+                && $item->getCustomPrice() === null;
+        });
+    }
+
+    /**
+     * Save a line's additional data on the line.
+     *
+     * @param Item $item
+     * @param array $data
+     * @return void
+     */
+    private function write(Item $item, array $data): void
+    {
+        $item->setAdditionalData($data === [] ? null : (string) $this->json->serialize($data));
     }
 
     /**
@@ -179,14 +236,17 @@ class CustomPriceApplier
      *
      * @param Item $item
      * @param int $storeId
+     * @param bool $together Whether the cart is priced whole (PriceResolver::countsTogether()).
      * @return array{sku: string, quantity: int}|null
      */
-    private function line(Item $item, int $storeId): ?array
+    private function line(Item $item, int $storeId, bool $together): ?array
     {
-        if ($item->getParentItem() || $item->getHasChildren()
-            // The type stored on the line (Quote\Item::setProduct() writes the product's own type),
-            // not getProductType(), which answers "grouped" for a grouped product's simple child.
-            || !in_array((string) $item->getData('product_type'), self::PRICED_TYPES, true)
+        // The type stored on the line (Quote\Item::setProduct() writes the product's own type),
+        // not getProductType(), which answers "grouped" for a grouped product's simple child.
+        $type = (string) $item->getData('product_type');
+        $configurable = $together && $type === self::CONFIGURABLE;
+        if ($item->getParentItem()
+            || (!$configurable && ($item->getHasChildren() || !in_array($type, self::PRICED_TYPES, true)))
         ) {
             return null;
         }
@@ -194,7 +254,7 @@ class CustomPriceApplier
             // An accepted quote's price, not an account price: see "AN ACCEPTED QUOTE'S LINE".
             return null;
         }
-        $sku = trim((string) $item->getSku());
+        $sku = $configurable ? $this->chosenSku($item) : trim((string) $item->getSku());
         $qty = (float) $item->getQty();
         if ($sku === '' || mb_strlen($sku) > 128 || $qty < 1 || floor($qty) !== $qty) {
             return null;
@@ -208,13 +268,32 @@ class CustomPriceApplier
     }
 
     /**
+     * The SKU of the option chosen on a configurable line, or '' when it cannot be priced.
+     *
+     * `simple_product` is where Magento keeps the choice
+     * (Configurable::_prepareProduct(), `addCustomOption('simple_product', ...)`), and
+     * `option_ids` marks chosen custom options.
+     *
+     * @param Item $item
+     * @return string
+     */
+    private function chosenSku(Item $item): string
+    {
+        $chosen = $item->getOptionByCode('simple_product');
+        $product = $chosen && !$item->getOptionByCode('option_ids') ? $chosen->getProduct() : null;
+
+        return $product ? trim((string) $product->getData('sku')) : '';
+    }
+
+    /**
      * Set, keep or clear this line's TackQuote price.
      *
      * @param Item $item
      * @param float|null $desired The account price to charge, or null for "Magento's price".
+     * @param bool $unanswered There is no price because TackQuote could not be asked.
      * @return bool Whether the line's price changed.
      */
-    private function settle(Item $item, ?float $desired): bool
+    private function settle(Item $item, ?float $desired, bool $unanswered): bool
     {
         $data = $this->additionalData($item);
         if ($this->isQuoted($data)) {
@@ -229,12 +308,21 @@ class CustomPriceApplier
 
         if ($desired === null) {
             if (!$ours) {
+                if (!$unanswered && isset($data[self::UNCONFIRMED])) {
+                    // TackQuote answered: this buyer pays the store's price.
+                    unset($data[self::UNCONFIRMED]);
+                    $this->write($item, $data);
+                }
+
                 return false;
             }
             unset($data[self::MARKER]);
+            if ($unanswered) {
+                $data[self::UNCONFIRMED] = $marker;
+            }
             $item->setCustomPrice(null);
             $item->setOriginalCustomPrice(null);
-            $item->setAdditionalData($data === [] ? null : (string) $this->json->serialize($data));
+            $this->write($item, $data);
 
             return true;
         }
@@ -251,10 +339,11 @@ class CustomPriceApplier
             return false;
         }
 
+        unset($data[self::UNCONFIRMED]);
         $data[self::MARKER] = $desired;
         $item->setCustomPrice($desired);
         $item->setOriginalCustomPrice($desired);
-        $item->setAdditionalData((string) $this->json->serialize($data));
+        $this->write($item, $data);
 
         return true;
     }

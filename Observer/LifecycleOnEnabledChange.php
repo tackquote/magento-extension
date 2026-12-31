@@ -60,6 +60,8 @@ class LifecycleOnEnabledChange implements ObserverInterface
     }
 
     /**
+     * Send `activated` or `deactivated` when the module's switch has changed.
+     *
      * @param Observer $observer
      * @return void
      */
@@ -97,6 +99,7 @@ class LifecycleOnEnabledChange implements ObserverInterface
      * @param ServerCapabilities $capabilities
      * @return bool
      */
+    // phpcs:ignore Magento2.Functions.StaticFunction -- also asked by Setup/Uninstall.php
     public static function serverTakesLifecycle(Config $config, Client $client, ServerCapabilities $capabilities): bool
     {
         if ($config->isEnabled()) {

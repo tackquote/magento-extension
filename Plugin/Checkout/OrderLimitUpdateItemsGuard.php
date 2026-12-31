@@ -4,9 +4,8 @@
  *
  * A `before` plugin on Magento\Checkout\Model\Cart::updateItems() (module-checkout
  * Model/Cart.php:517), frontend only, beside the quote-only guard
- * (Plugin\Checkout\QuoteOnlyExistingCartGuard) and ordered after it. `$data` is
- * `[itemId => ['qty' => n, 'remove' => ...], ...]`, read as core reads it: a `remove` flag or a
- * quantity of 0 removes the line. The cart page shows the refusal as its error message.
+ * (Plugin\Checkout\QuoteOnlyExistingCartGuard) and ordered after it. The cart page shows
+ * the refusal as its error message.
  *
  * @package TackQuote_Quotes
  */
@@ -18,6 +17,7 @@ namespace TackQuote\Quotes\Plugin\Checkout;
 use Magento\Checkout\Model\Cart;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Quote\Model\Quote;
+use TackQuote\Quotes\Model\Enforce\CartFormQuantities;
 use TackQuote\Quotes\Model\Enforce\OrderLimitChecker;
 
 class OrderLimitUpdateItemsGuard
@@ -28,11 +28,18 @@ class OrderLimitUpdateItemsGuard
     private $checker;
 
     /**
-     * @param OrderLimitChecker $checker
+     * @var CartFormQuantities
      */
-    public function __construct(OrderLimitChecker $checker)
+    private $form;
+
+    /**
+     * @param OrderLimitChecker $checker
+     * @param CartFormQuantities $form
+     */
+    public function __construct(OrderLimitChecker $checker, CartFormQuantities $form)
     {
         $this->checker = $checker;
+        $this->form = $form;
     }
 
     /**
@@ -53,18 +60,6 @@ class OrderLimitUpdateItemsGuard
             return;
         }
 
-        $quantities = [];
-        foreach ($data as $itemId => $itemInfo) {
-            if (!is_array($itemInfo) || !$quote->getItemById($itemId)) {
-                continue;
-            }
-            if (!empty($itemInfo['remove'])) {
-                $quantities[$itemId] = 0.0;
-            } elseif (isset($itemInfo['qty']) && is_numeric($itemInfo['qty'])) {
-                $quantities[$itemId] = max(0.0, (float) $itemInfo['qty']);
-            }
-        }
-
-        $this->checker->assertItemQuantities($quote, $quantities);
+        $this->checker->assertItemQuantities($quote, $this->form->read($quote, $data));
     }
 }

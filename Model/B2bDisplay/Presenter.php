@@ -50,6 +50,12 @@ class Presenter
 
     private const PRICE_EPSILON = 0.00001;
 
+    /** An order limit that counts one option, which the message names. */
+    public const ONE_OPTION = 'one';
+
+    /** An order limit that counts every option of the product together. */
+    public const ALL_OPTIONS = 'all';
+
     /**
      * @var CatalogHelper
      */
@@ -161,21 +167,34 @@ class Presenter
     /**
      * The order-limit sentence, the same three phrasings as the WooCommerce plugin.
      *
-     * @param array{min:int|null,max:int|null} $limit
+     * With `counts` (ONE_OPTION or ALL_OPTIONS) it says what of a product with options is counted.
+     *
+     * @param array{min:int|null,max:int|null,counts?:string} $limit
      * @return string
      */
     public function limitSentence(array $limit): string
     {
         $min = $limit['min'] ?? null;
         $max = $limit['max'] ?? null;
+        $counts = $limit['counts'] ?? '';
         if ($min !== null && $max !== null) {
-            return (string) __('Order between %1 and %2 units of this product.', (int) $min, (int) $max);
+            if ($counts === self::ALL_OPTIONS) {
+                return (string) __('Order between %1 and %2 units across all options.', (int) $min, (int) $max);
+            }
+
+            return $counts === self::ONE_OPTION
+                ? (string) __('Order between %1 and %2 units.', (int) $min, (int) $max)
+                : (string) __('Order between %1 and %2 units of this product.', (int) $min, (int) $max);
         }
         if ($min !== null) {
-            return (string) __('Minimum order quantity: %1 units.', (int) $min);
+            return $counts === self::ALL_OPTIONS
+                ? (string) __('Minimum order quantity: %1 units across all options.', (int) $min)
+                : (string) __('Minimum order quantity: %1 units.', (int) $min);
         }
 
-        return (string) __('Maximum order quantity: %1 units.', (int) $max);
+        return $counts === self::ALL_OPTIONS
+            ? (string) __('Maximum order quantity: %1 units across all options.', (int) $max)
+            : (string) __('Maximum order quantity: %1 units.', (int) $max);
     }
 
     /**

@@ -169,6 +169,39 @@ class ResponseMapper
     }
 
     /**
+     * The quantity rules TackQuote tells a cart to enforce (`cartRules`), or null from an older one.
+     *
+     * Every rule that applies, the company's included, where `limits` is the page's notice.
+     * Rules answered with the same `group` are one rule over several SKUs: their quantities are
+     * added up. `whole` marks a rule set on the product this SKU is a size or color of.
+     *
+     * @param mixed $answer Decoded response.
+     * @return array<int, array{min: int|null, max: int|null, group: string, whole: bool}>|null
+     */
+    public function cartRules($answer): ?array
+    {
+        if (!is_array($answer) || !is_array($answer['cartRules'] ?? null)) {
+            return null;
+        }
+        $rules = [];
+        foreach ($answer['cartRules'] as $rule) {
+            if (!is_array($rule) || !in_array($rule['limitType'] ?? null, self::QUANTITY_LIMIT_TYPES, true)) {
+                continue;
+            }
+            $min = $rule['min'] ?? null;
+            $max = $rule['max'] ?? null;
+            $rules[] = [
+                'min' => is_int($min) || is_float($min) ? (int) ceil($min) : null,
+                'max' => is_int($max) || is_float($max) ? (int) floor($max) : null,
+                'group' => is_string($rule['group'] ?? null) ? $rule['group'] : '',
+                'whole' => ($rule['wholeProduct'] ?? null) === true,
+            ];
+        }
+
+        return $rules;
+    }
+
+    /**
      * `BuyerGroupResult` -> the group's display name, or null.
      *
      * @param mixed $answer Decoded response.

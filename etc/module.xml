@@ -4,9 +4,11 @@
 -->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:Module/etc/module.xsd">
-    <module name="TackQuote_Quotes" setup_version="1.8.1">
+    <module name="TackQuote_Quotes" setup_version="1.9.0">
         <sequence>
             <module name="Magento_Catalog"/>
+            <!-- The size and color grid reads the store's smallest, largest and step per option. -->
+            <module name="Magento_CatalogInventory"/>
             <module name="Magento_Config"/>
             <!-- Quote-only mode plugs Magento\Checkout\Model\Cart (existing-cart
                  mutations) and Magento\Checkout\Controller\Index\Index (the checkout

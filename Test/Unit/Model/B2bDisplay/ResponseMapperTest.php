@@ -263,6 +263,30 @@ class ResponseMapperTest extends TestCase
 
     // ------------------------------------------------------------ buyer group
 
+    public function testTheCartsRulesAreReadWithTheirGroup(): void
+    {
+        self::assertSame(
+            [
+                ['min' => 3, 'max' => 10, 'group' => 'abc', 'whole' => true],
+                ['min' => null, 'max' => 4, 'group' => '', 'whole' => false],
+            ],
+            $this->mapper->cartRules(['status' => 'none', 'cartRules' => [
+                ['limitType' => 'order_total', 'min' => 500, 'max' => null, 'group' => null],
+                ['limitType' => 'product_qty', 'min' => 2.5, 'max' => 10.5, 'group' => 'abc', 'wholeProduct' => true],
+                ['limitType' => 'per_product_qty', 'min' => null, 'max' => 4, 'group' => null],
+                'junk',
+            ]])
+        );
+        self::assertSame([], $this->mapper->cartRules(['status' => 'none', 'cartRules' => []]));
+    }
+
+    public function testAnOlderTackQuoteNamesNoRulesForTheCart(): void
+    {
+        self::assertNull($this->mapper->cartRules(['status' => 'limited', 'limits' => []]));
+        self::assertNull($this->mapper->cartRules(['cartRules' => 'x']));
+        self::assertNull($this->mapper->cartRules(null));
+    }
+
     public function testAGroupedBuyerShowsTheGroupName(): void
     {
         self::assertSame(

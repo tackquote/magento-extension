@@ -138,6 +138,11 @@ class ConfigPathInvarianceTest extends TestCase
             . 'source=Magento\\Config\\Model\\Config\\Source\\Yesno|backend=|frontend=|can_be_empty=',
     ];
     private const FIELDS_ADDED = [
+        // 1.9.0: the size and color grid.
+        'tackquote_quotes/option_grid/enabled' => 'type=select|default=1|website=1|store=0|config_path=|'
+            . 'source=Magento\\Config\\Model\\Config\\Source\\Yesno|backend=|frontend=|can_be_empty=',
+        'tackquote_quotes/option_grid/visitor_prices' => 'type=select|default=1|website=1|store=0|config_path=|'
+            . 'source=Magento\\Config\\Model\\Config\\Source\\Yesno|backend=|frontend=|can_be_empty=',
         // 1.6.0: the My Account "My Quotes" tab switch.
         'tackquote_quotes/forms/enable_my_quotes_tab' => 'type=select|default=1|website=1|store=0|config_path=|'
             . 'source=Magento\\Config\\Model\\Config\\Source\\Yesno|backend=|frontend=|can_be_empty=',
@@ -196,6 +201,8 @@ class ConfigPathInvarianceTest extends TestCase
         'tackquote_quotes/quote_request/enable_target_price' => '0',
     ];
     private const DEFAULTS_ADDED = [
+        'tackquote_quotes/option_grid/enabled' => '0',
+        'tackquote_quotes/option_grid/visitor_prices' => '1',
         'tackquote_quotes/forms/enable_my_quotes_tab' => '0',
         'tackquote_quotes/styling/accent_color' => '',
         'tackquote_quotes/styling/button_style' => 'filled',

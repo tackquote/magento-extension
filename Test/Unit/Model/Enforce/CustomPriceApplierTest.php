@@ -10,9 +10,11 @@ declare(strict_types=1);
 
 namespace TackQuote\Quotes\Test\Unit\Model\Enforce;
 
+use Magento\Catalog\Model\Product;
 use Magento\Framework\Serialize\Serializer\Json;
 use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\Quote\Item;
+use Magento\Quote\Model\Quote\Item\Option;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Model\Enforce\AnswerMapper;
@@ -187,6 +189,75 @@ class CustomPriceApplierTest extends TestCase
         self::assertTrue($quote->getData(CustomPriceApplier::FALLBACK_FLAG));
     }
 
+    private static function unconfirmed(Item $item): bool
+    {
+        return isset(
+            json_decode((string) $item->getData('additional_data'), true)[CustomPriceApplier::UNCONFIRMED]
+        );
+    }
+
+    public function testAnAccountPriceTakenOffForLackOfAnAnswerIsRemembered(): void
+    {
+        $line = $this->item();
+        $quote = $this->quote([$line]);
+        $this->applier()->apply($quote);
+        self::assertFalse($quote->getData(CustomPriceApplier::UNCONFIRMED));
+
+        $this->resolution = ['prices' => [], 'fallback' => true];
+        $this->applier()->apply($quote);
+        self::assertTrue($quote->getData(CustomPriceApplier::UNCONFIRMED));
+
+        // A later request, and a changed quantity, still know the buyer was shown one.
+        $later = $this->quote([$line]);
+        $line->setData('qty', 3);
+        $this->applier()->apply($later, true);
+        self::assertTrue($later->getData(CustomPriceApplier::UNCONFIRMED));
+        self::assertNull($line->getData('custom_price'));
+
+        $this->applier()->acknowledge($later);
+        self::assertFalse($later->getData(CustomPriceApplier::UNCONFIRMED));
+        self::assertNull($line->getData('additional_data'));
+        $this->applier()->apply($later, true);
+        self::assertFalse($later->getData(CustomPriceApplier::UNCONFIRMED), 'the buyer is asked once');
+    }
+
+    public function testABuyerWhoOnlySawTheStoresPriceHasNothingToConfirm(): void
+    {
+        $this->resolution = ['prices' => [], 'fallback' => true];
+        $line = $this->item(['additional_data' => '{"theirs":1}']);
+        $quote = $this->quote([$line]);
+
+        self::assertFalse($this->applier()->apply($quote, true));
+        self::assertFalse($quote->getData(CustomPriceApplier::UNCONFIRMED));
+        self::assertSame('{"theirs":1}', $line->getData('additional_data'));
+    }
+
+    public function testAnAnswerClearsWhatWasUnconfirmed(): void
+    {
+        foreach ([[AnswerMapper::lineKey('A', 2) => 7.5], []] as $prices) {
+            $line = $this->item(['additional_data' => '{"theirs":1,"' . CustomPriceApplier::UNCONFIRMED . '":7.5}']);
+            $quote = $this->quote([$line]);
+            $this->resolution = ['prices' => $prices, 'fallback' => false];
+            $this->applier()->apply($quote);
+
+            self::assertFalse($quote->getData(CustomPriceApplier::UNCONFIRMED));
+            self::assertFalse(self::unconfirmed($line));
+            self::assertStringContainsString('"theirs":1', (string) $line->getData('additional_data'));
+        }
+    }
+
+    public function testAPriceThatTackQuoteTookAwayIsNotUnconfirmed(): void
+    {
+        $line = $this->item();
+        $quote = $this->quote([$line]);
+        $this->applier()->apply($quote);
+        $this->resolution = ['prices' => [], 'fallback' => false];
+        $this->applier()->apply($quote);
+
+        self::assertFalse($quote->getData(CustomPriceApplier::UNCONFIRMED));
+        self::assertFalse(self::unconfirmed($line));
+    }
+
     public function testOurPriceIsResetWhenTheSwitchIsTurnedOff(): void
     {
         $line = $this->item();
@@ -304,6 +375,76 @@ class CustomPriceApplierTest extends TestCase
         $this->applier()->apply($this->quote([$child]));
 
         self::assertNull($child->getData('custom_price'));
+    }
+
+    /**
+     * A configurable line and the option chosen on it.
+     */
+    private function configurable(string $sku, array $data = [], bool $customOptions = false): Item
+    {
+        $chosen = $this->createMock(Product::class);
+        $chosen->method('getData')->with('sku')->willReturn($sku);
+        $option = $this->createMock(Option::class);
+        $option->method('getProduct')->willReturn($chosen);
+        $item = $this->getMockBuilder(Item::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getParentItem', 'getOptionByCode'])
+            ->getMock();
+        $item->method('getParentItem')->willReturn(null);
+        $item->method('getOptionByCode')->willReturnMap([
+            ['simple_product', $option],
+            ['option_ids', $customOptions ? $option : null],
+        ]);
+        $item->setData($data + [
+            'product_type' => 'configurable',
+            'has_children' => true,
+            'sku' => 'NOT-READ',
+            'qty' => 2,
+            'product_id' => 9,
+        ]);
+
+        return $item;
+    }
+
+    public function testAConfigurableLineIsPricedAsItsChosenOptionWhereOptionsCountTogether(): void
+    {
+        $this->resolver->method('countsTogether')->with(1)->willReturn(true);
+        $line = $this->configurable('A');
+
+        self::assertTrue($this->applier()->apply($this->quote([$line])));
+        self::assertSame([['sku' => 'A', 'quantity' => 2]], $this->resolveCalls[0][1]);
+        self::assertSame(7.5, $line->getData('custom_price'), 'on the parent line, which Magento charges from');
+        self::assertSame(7.5, $line->getCalculationPrice());
+    }
+
+    public function testAConfigurableLineKeepsTheStoresPriceOnAnOlderServer(): void
+    {
+        $line = $this->configurable('A');
+
+        $this->applier()->apply($this->quote([$line]));
+
+        self::assertNull($line->getData('custom_price'));
+        self::assertSame([], $this->resolveCalls);
+    }
+
+    public function testAConfigurableWithChosenCustomOptionsKeepsItsSurcharges(): void
+    {
+        $this->resolver->method('countsTogether')->willReturn(true);
+        $line = $this->configurable('A', [], true);
+
+        $this->applier()->apply($this->quote([$line]));
+
+        self::assertNull($line->getData('custom_price'));
+    }
+
+    public function testABundleIsNeverPricedEvenWhereOptionsCountTogether(): void
+    {
+        $this->resolver->method('countsTogether')->willReturn(true);
+        $line = $this->configurable('A', ['product_type' => 'bundle']);
+
+        $this->applier()->apply($this->quote([$line]));
+
+        self::assertSame([], $this->resolveCalls);
     }
 
     public function testAPriceAtAnotherQuantityIsNotUsed(): void

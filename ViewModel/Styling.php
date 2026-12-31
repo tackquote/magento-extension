@@ -145,7 +145,7 @@ class Styling implements ArgumentInterface
     }
 
     /**
-     * Modifier classes for the quote list wrapper (launcher side and size).
+     * Modifier classes for the quote list wrapper (launcher side, size and outline).
      *
      * @return string Space-separated class names from a fixed set.
      */
@@ -157,6 +157,10 @@ class Styling implements ArgumentInterface
         }
         if ($this->getLauncherSize() === StyleRules::SIZE_COMPACT) {
             $classes[] = 'tackquote-app--launcher-compact';
+        }
+        if ($this->getButtonStyle() === StyleRules::BUTTON_OUTLINED) {
+            // It floats over the page: _module.less gives it the panel's solid background.
+            $classes[] = 'tackquote-app--launcher-outlined';
         }
 
         return implode(' ', $classes);

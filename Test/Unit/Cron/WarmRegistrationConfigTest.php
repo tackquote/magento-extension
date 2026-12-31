@@ -4,8 +4,8 @@
  * modes are the storefront's failure modes.
  *
  * Two properties matter more than the happy path:
- *   - it must skip store views that cannot or should not be warmed, because refresh() on an
- *     unconfigured store is a guaranteed-failing outbound call every five minutes; and
+ *   - it must skip store views that cannot or should not be warmed, because asking for an
+ *     unconfigured store is a guaranteed-failing outbound call; and
  *   - one bad store view must not abort the loop. A throw partway through leaves every
  *     later store view cold, and a cold store view renders the degraded form forever.
  *
@@ -42,10 +42,15 @@ class WarmRegistrationConfigTest extends TestCase
     /** @var LoggerInterface&MockObject */
     private $logger;
 
+    /** @var array<int, string> Store views that share a key. */
+    private $keyOf = [];
+
     protected function setUp(): void
     {
         $this->storeManager = $this->createMock(StoreManagerInterface::class);
         $this->config = $this->createMock(Config::class);
+        $this->config->method('getCredentialsHash')
+            ->willReturnCallback(fn ($id) => $this->keyOf[$id] ?? 'key ' . $id);
         $this->provider = $this->createMock(RegistrationConfigProvider::class);
         $this->logger = $this->createMock(LoggerInterface::class);
     }
@@ -76,16 +81,14 @@ class WarmRegistrationConfigTest extends TestCase
     }
 
     /**
-     * @return int[] Store ids refresh() was actually called for, in order.
+     * @return int[] Store ids refreshIfDue() was actually called for, in order.
      */
     private function warmed(): array
     {
         $seen = [];
-        $this->provider->method('refresh')->willReturnCallback(
+        $this->provider->method('refreshIfDue')->willReturnCallback(
             static function ($storeId) use (&$seen) {
                 $seen[] = $storeId;
-
-                return null;
             }
         );
         $this->job()->execute();
@@ -109,7 +112,7 @@ class WarmRegistrationConfigTest extends TestCase
         self::assertSame([1], $this->warmed());
     }
 
-    public function testAnUnconfiguredStoreViewIsSkippedRatherThanCalledEveryFiveMinutes(): void
+    public function testAnUnconfiguredStoreViewIsSkippedRatherThanCalled(): void
     {
         $this->stores([1 => true, 2 => true]);
         $this->config->method('isConfigured')->willReturnCallback(
@@ -126,7 +129,7 @@ class WarmRegistrationConfigTest extends TestCase
         // configuration ever being consulted for it.
         $this->stores([9 => false]);
         $this->config->expects(self::never())->method('isConfigured');
-        $this->provider->expects(self::never())->method('refresh');
+        $this->provider->expects(self::never())->method('refreshIfDue');
 
         $this->job()->execute();
     }
@@ -139,14 +142,12 @@ class WarmRegistrationConfigTest extends TestCase
         $this->config->method('isConfigured')->willReturn(true);
 
         $seen = [];
-        $this->provider->method('refresh')->willReturnCallback(
+        $this->provider->method('refreshIfDue')->willReturnCallback(
             static function ($storeId) use (&$seen) {
                 $seen[] = $storeId;
                 if ($storeId === 2) {
                     throw new \RuntimeException('store 2 is broken');
                 }
-
-                return null;
             }
         );
 
@@ -162,8 +163,23 @@ class WarmRegistrationConfigTest extends TestCase
     public function testNothingIsWarmedWhenTheStoreListIsEmpty(): void
     {
         $this->stores([]);
-        $this->provider->expects(self::never())->method('refresh');
+        $this->provider->expects(self::never())->method('refreshIfDue');
 
         $this->job()->execute();
+    }
+
+    public function testStoreViewsWithOneKeyAreAskedOnce(): void
+    {
+        $this->stores([1 => true, 2 => true, 3 => true]);
+        $this->config->method('isConfigured')->willReturn(true);
+        $this->keyOf = [1 => 'shared', 3 => 'shared'];
+        $seen = [];
+        $this->provider->method('refreshIfDue')->willReturnCallback(static function ($storeId) use (&$seen) {
+            $seen[] = $storeId;
+        });
+
+        $this->job()->execute();
+
+        self::assertSame([1, 2], $seen);
     }
 }

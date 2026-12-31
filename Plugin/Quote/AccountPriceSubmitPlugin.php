@@ -11,13 +11,17 @@
  * into the order as they stand (submitQuote(), resolveItems() at :657). So after the fresh
  * answer is applied (Model\Enforce\CustomPriceApplier::apply($quote, true), which bypasses every
  * cache), the totals are collected again whenever any line's price changed, BEFORE conversion.
- * A cached price from a minute ago can therefore never reach an order.
+ * While TackQuote answers, a cached price can therefore never reach an order.
  *
- * FAILURE — TackQuote unreachable, an unusable answer, a currency that cannot be confirmed:
- * every line this module priced goes back to Magento's own price, the totals are recollected,
- * the order is placed at the store's prices, and Observer\AccountPriceOrderComment records on
- * the order that the account price could not be confirmed. The order is never refused for it,
- * and a price TackQuote did not return now is never charged.
+ * FAILURE — TackQuote unreachable, an unusable answer, a currency that cannot be confirmed. The
+ * last good answer for the same buyer, currency and quantities stands for five minutes
+ * (PriceResolver::KEPT_TTL). Without one, every line this module priced goes back to Magento's
+ * own price, and:
+ *   - a buyer who had been shown an account price is not charged the store's price unseen. The
+ *     order stops once, the cart is saved at the store's prices, and the notice asks the buyer to
+ *     review it. The next attempt goes through;
+ *   - a buyer who saw the store's prices all along is not stopped.
+ * Observer\AccountPriceOrderComment records on the order that the store's prices were charged.
  *
  * An unexpected exception is NOT swallowed here: it aborts the order, because placing it would
  * mean charging prices whose source is unknown.
@@ -29,6 +33,8 @@ declare(strict_types=1);
 
 namespace TackQuote\Quotes\Plugin\Quote;
 
+use Magento\Framework\Exception\LocalizedException;
+use Magento\Quote\Api\CartRepositoryInterface;
 use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\QuoteManagement;
 use TackQuote\Quotes\Model\Enforce\CustomPriceApplier;
@@ -41,11 +47,18 @@ class AccountPriceSubmitPlugin
     private $applier;
 
     /**
-     * @param CustomPriceApplier $applier
+     * @var CartRepositoryInterface
      */
-    public function __construct(CustomPriceApplier $applier)
+    private $cartRepository;
+
+    /**
+     * @param CustomPriceApplier $applier
+     * @param CartRepositoryInterface $cartRepository
+     */
+    public function __construct(CustomPriceApplier $applier, CartRepositoryInterface $cartRepository)
     {
         $this->applier = $applier;
+        $this->cartRepository = $cartRepository;
     }
 
     /**
@@ -55,15 +68,25 @@ class AccountPriceSubmitPlugin
      * @param Quote $quote
      * @param array $orderData
      * @return void
+     * @throws LocalizedException When the buyer must see the prices first.
      * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
     public function beforeSubmit(QuoteManagement $subject, Quote $quote, $orderData = []): void
     {
-        if (!$this->applier->apply($quote, true)) {
-            return;
+        $changed = $this->applier->apply($quote, true);
+        $stop = $quote->getData(CustomPriceApplier::UNCONFIRMED) === true;
+        if ($stop) {
+            $this->applier->acknowledge($quote);
         }
-
-        $quote->setTotalsCollectedFlag(false);
-        $quote->collectTotals();
+        if ($changed) {
+            $quote->setTotalsCollectedFlag(false);
+            $quote->collectTotals();
+        }
+        if ($stop) {
+            $this->cartRepository->save($quote);
+            throw new LocalizedException(__(
+                'We could not confirm your account prices, so the order was not placed. Please review your cart.'
+            ));
+        }
     }
 }
