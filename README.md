@@ -90,6 +90,9 @@ Off by default; `ping` must list `option_grid`.
   as they are typed, at most 120 times in 5 minutes for each client.
 - **Page cache.** The page holds an empty element and the product id. Prices come from
   `tackquote/grid/show`, never cached, when the shopper is about to see the grid.
+- **Order limits.** With *Enforce order limits* on, a signed-in customer reads under the grid which
+  minimum or maximum the quantities would break, before the cart refuses them (`notes` and
+  `noteTypes` in TackQuote's answer; only the kinds this store enforces). It blocks nothing.
 - **No grid** for a product with a required custom option, fewer than 2 or more than 500 options,
   or a product TackQuote prices by size.
 - **Code.** `Model/OptionGrid/`, `Controller/Grid/`, `Block/OptionGrid.php`,
@@ -1693,6 +1696,7 @@ magento-extension/                              (repository root)
 ├── Model/OptionGrid/GridConfig.php            Which products may show the size and color grid
 ├── Model/OptionGrid/GridService.php           What the grid shows and answers, and when TackQuote is asked
 ├── Model/OptionGrid/VariantReader.php         A configurable's options in the merchant's order
+├── Model/OptionGrid/OrderNotes.php            Order limits the typed quantities would break
 ├── Model/OptionGrid/CartUnits.php             Units of each option already in the cart
 ├── Model/OptionGrid/SellerRules.php           The seller's limits, judged on the store for visitors
 ├── Model/OptionGrid/StoreRules.php            Magento's own limits and stock

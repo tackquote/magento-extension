@@ -50,6 +50,9 @@ use TackQuote\Quotes\Model\Config;
 
 class OrderLimitChecker
 {
+    /** The kinds of limit a cart is checked against; any other kind is not applied by this store. */
+    public const ENFORCED_TYPES = ['product_qty', 'per_product_qty', 'order_total'];
+
     /** Money closer than this is equal. */
     private const MONEY_EPSILON = 0.00005;
 

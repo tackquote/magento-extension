@@ -19,6 +19,7 @@ use TackQuote\Quotes\Model\Api\StorefrontClient;
 use TackQuote\Quotes\Model\Enforce\PriceResolver;
 use TackQuote\Quotes\Model\OptionGrid\CartUnits;
 use TackQuote\Quotes\Model\OptionGrid\GridService;
+use TackQuote\Quotes\Model\OptionGrid\OrderNotes;
 use TackQuote\Quotes\Model\OptionGrid\Pricing;
 use TackQuote\Quotes\Model\OptionGrid\SellerRules;
 use TackQuote\Quotes\Model\OptionGrid\StoreRules;
@@ -126,6 +127,9 @@ class GridServiceTest extends GridTestCase
             return true;
         });
 
+        $notes = $this->createMock(OrderNotes::class);
+        $notes->method('of')->willReturnCallback(static fn (array $answer): array => $answer['notes'] ?? []);
+
         return new GridService(
             $client,
             $capabilities,
@@ -141,7 +145,8 @@ class GridServiceTest extends GridTestCase
             $this->createMock(ImageHelper::class),
             $this->createMock(FormatInterface::class),
             $cache,
-            new Json()
+            new Json(),
+            $notes
         );
     }
 
@@ -277,10 +282,11 @@ class GridServiceTest extends GridTestCase
         ];
         $this->answer = ['ok' => true, 'status' => 201, 'data' => ['answer' => ['lines' => [
             ['id' => '11', 'unitPrice' => 7.125, 'accountPrice' => true],
-        ], 'problems' => []]]];
+        ], 'problems' => [], 'notes' => ['At least 3.']]]];
 
         $got = $this->evaluate([11 => 2]);
 
+        self::assertSame(['At least 3.'], $got['notes'], 'the order limits the cart would refuse by');
         $variants = array_column($this->asked[0]['variants'], null, 'id');
         self::assertSame(5, $variants['12']['inCart']);
         self::assertSame(4, $variants['15']['inCart'], 'sold out and gone from the page, still counted by the cart');

@@ -128,6 +128,11 @@ class GridService
     private $json;
 
     /**
+     * @var OrderNotes
+     */
+    private $orderNotes;
+
+    /**
      * @param StorefrontClient $client
      * @param ServerCapabilities $capabilities
      * @param VariantReader $reader
@@ -143,6 +148,7 @@ class GridService
      * @param FormatInterface $format
      * @param CacheInterface $cache
      * @param Json $json
+     * @param OrderNotes $orderNotes
      */
     public function __construct(
         StorefrontClient $client,
@@ -159,7 +165,8 @@ class GridService
         ImageHelper $imageHelper,
         FormatInterface $format,
         CacheInterface $cache,
-        Json $json
+        Json $json,
+        OrderNotes $orderNotes
     ) {
         $this->client = $client;
         $this->capabilities = $capabilities;
@@ -176,6 +183,7 @@ class GridService
         $this->format = $format;
         $this->cache = $cache;
         $this->json = $json;
+        $this->orderNotes = $orderNotes;
     }
 
     /**
@@ -344,6 +352,7 @@ class GridService
             }
         }
         $out['problems'] = array_values($problems);
+        $out['notes'] = $this->orderNotes->of($answered, $storeId);
         if ($shown) {
             $out['unpriced'] = $unpriced;
             if ($unpriced === 0) {
