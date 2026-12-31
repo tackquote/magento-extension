@@ -77,6 +77,13 @@ class CustomPriceApplier
      */
     public const FALLBACK_FLAG = 'tackquote_account_price_fallback';
 
+    /**
+     * `additional_data` key on a line whose account price was taken off because TackQuote could
+     * not confirm it, and the quote data key (in memory only) that says a line has one. The buyer
+     * was shown that price, so the next order attempt stops once: Plugin\Quote\AccountPriceSubmitPlugin.
+     */
+    public const UNCONFIRMED = 'tackquote_account_price_unconfirmed';
+
     /** Product types that are priced as themselves. See "WHICH LINES". */
     public const PRICED_TYPES = ['simple', 'virtual', 'downloadable'];
 
@@ -176,10 +183,52 @@ class CustomPriceApplier
             $desired = $line !== null
                 ? ($prices[AnswerMapper::lineKey($line['sku'], $line['quantity'])] ?? null)
                 : null;
-            $changed = $this->settle($item, $desired) || $changed;
+            $changed = $this->settle($item, $desired, $fallback && $line !== null) || $changed;
         }
+        $quote->setData(self::UNCONFIRMED, $this->unconfirmed($items) !== []);
 
         return $changed;
+    }
+
+    /**
+     * The buyer is being told: the store's prices stand from here on.
+     *
+     * @param Quote $quote
+     * @return void
+     */
+    public function acknowledge(Quote $quote): void
+    {
+        foreach ($this->unconfirmed((array) $quote->getAllVisibleItems()) as $item) {
+            $this->write($item, array_diff_key((array) $this->additionalData($item), [self::UNCONFIRMED => true]));
+        }
+        $quote->setData(self::UNCONFIRMED, false);
+    }
+
+    /**
+     * The lines that lost an account price the buyer had been shown.
+     *
+     * @param array $items
+     * @return Item[]
+     */
+    private function unconfirmed(array $items): array
+    {
+        return array_filter($items, function ($item): bool {
+            return $item instanceof Item
+                && isset($this->additionalData($item)[self::UNCONFIRMED])
+                && $item->getCustomPrice() === null;
+        });
+    }
+
+    /**
+     * Save a line's additional data on the line.
+     *
+     * @param Item $item
+     * @param array $data
+     * @return void
+     */
+    private function write(Item $item, array $data): void
+    {
+        $item->setAdditionalData($data === [] ? null : (string) $this->json->serialize($data));
     }
 
     /**
@@ -241,9 +290,10 @@ class CustomPriceApplier
      *
      * @param Item $item
      * @param float|null $desired The account price to charge, or null for "Magento's price".
+     * @param bool $unanswered There is no price because TackQuote could not be asked.
      * @return bool Whether the line's price changed.
      */
-    private function settle(Item $item, ?float $desired): bool
+    private function settle(Item $item, ?float $desired, bool $unanswered): bool
     {
         $data = $this->additionalData($item);
         if ($this->isQuoted($data)) {
@@ -258,12 +308,21 @@ class CustomPriceApplier
 
         if ($desired === null) {
             if (!$ours) {
+                if (!$unanswered && isset($data[self::UNCONFIRMED])) {
+                    // TackQuote answered: this buyer pays the store's price.
+                    unset($data[self::UNCONFIRMED]);
+                    $this->write($item, $data);
+                }
+
                 return false;
             }
             unset($data[self::MARKER]);
+            if ($unanswered) {
+                $data[self::UNCONFIRMED] = $marker;
+            }
             $item->setCustomPrice(null);
             $item->setOriginalCustomPrice(null);
-            $item->setAdditionalData($data === [] ? null : (string) $this->json->serialize($data));
+            $this->write($item, $data);
 
             return true;
         }
@@ -280,10 +339,11 @@ class CustomPriceApplier
             return false;
         }
 
+        unset($data[self::UNCONFIRMED]);
         $data[self::MARKER] = $desired;
         $item->setCustomPrice($desired);
         $item->setOriginalCustomPrice($desired);
-        $item->setAdditionalData((string) $this->json->serialize($data));
+        $this->write($item, $data);
 
         return true;
     }

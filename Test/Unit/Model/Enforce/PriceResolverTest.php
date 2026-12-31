@@ -259,7 +259,7 @@ class PriceResolverTest extends TestCase
         self::assertSame([], $this->resolveCalls);
     }
 
-    public function testFreshIgnoresTheBackOffAndAFreshFailureNeverServesTheOldPrice(): void
+    public function testAFreshFailureServesTheLastGoodAnswerForTheSameCartOnly(): void
     {
         $resolver = $this->resolver();
         $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]]);
@@ -267,8 +267,25 @@ class PriceResolverTest extends TestCase
 
         $fresh = $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]], true);
 
-        self::assertSame(['prices' => [], 'fallback' => true], $fresh);
+        self::assertSame([AnswerMapper::lineKey('A', 2) => 7.5], $fresh['prices']);
+        self::assertFalse($fresh['fallback'], 'the price the buyer was shown, still confirmed');
         self::assertSame($fresh, $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]]));
+
+        $none = ['prices' => [], 'fallback' => true];
+        self::assertSame($none, $resolver->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 3]], true));
+        self::assertSame(
+            $none,
+            $resolver->resolve(['currency' => 'EUR'] + self::BUYER, [['sku' => 'A', 'quantity' => 2]], true)
+        );
+        $key = $resolver->cacheKey(self::BUYER, [AnswerMapper::lineKey('A', 2)]);
+        self::assertSame(PriceResolver::KEPT_TTL, $this->cacheTtl[$key . '_kept']);
+        self::assertSame(300, PriceResolver::KEPT_TTL);
+
+        // The one-minute copy has expired and TackQuote is left alone for a moment.
+        unset($this->cacheData[$key]);
+        $this->resolveCalls = [];
+        self::assertSame($fresh, $this->resolver()->resolve(self::BUYER, [['sku' => 'A', 'quantity' => 2]]));
+        self::assertSame([], $this->resolveCalls);
     }
 
     public function testMoreThanFiftyLinesAsksForFiftyAndReportsAFallback(): void

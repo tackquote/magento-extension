@@ -269,4 +269,37 @@ class StorefrontClientResolveTest extends TestCase
             self::assertStringNotContainsString('SKU-1', $line);
         }
     }
+
+    public function testAfterALookupWithoutAnAnswerTheOthersInTheRequestDoNotWait(): void
+    {
+        $calls = 0;
+        $curl = $this->createMock(Curl::class);
+        $curl->method('post')->willReturnCallback(static function () use (&$calls): void {
+            $calls++;
+            throw new \RuntimeException('timed out');
+        });
+        $curl->method('get')->willReturnCallback(static function () use (&$calls): void {
+            $calls++;
+        });
+        $this->curlFactory = $this->createMock(CurlFactory::class);
+        $this->curlFactory->method('create')->willReturn($curl);
+        $client = $this->client();
+        $none = ['ok' => false, 'status' => 0];
+
+        self::assertSame($none, $client->resolvePricing(self::lines(1), self::EMAIL));
+        self::assertSame($none, $client->cartPricing(self::lines(1), self::EMAIL, 'USD'));
+        self::assertSame($none, $client->optionGrid([]));
+        self::assertSame($none, $client->get(StorefrontClient::ROUTE_WHOLESALE_PRICE, ['sku' => 'A']));
+        self::assertSame(1, $calls, 'one wait for all of them');
+    }
+
+    public function testARefusalIsAnAnswerSoTheNextLookupIsAsked(): void
+    {
+        $this->respond(500, '');
+        $client = $this->client();
+        $client->resolvePricing(self::lines(1), self::EMAIL);
+        $client->resolvePricing(self::lines(1), self::EMAIL);
+
+        self::assertCount(2, $this->urls);
+    }
 }

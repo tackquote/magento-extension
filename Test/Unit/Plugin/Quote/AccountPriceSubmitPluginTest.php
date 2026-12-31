@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace TackQuote\Quotes\Test\Unit\Plugin\Quote;
 
 use Magento\Framework\App\CacheInterface;
+use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Serialize\Serializer\Json;
+use Magento\Quote\Api\CartRepositoryInterface;
 use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\Quote\Item;
 use Magento\Quote\Model\QuoteManagement;
@@ -36,6 +38,19 @@ class AccountPriceSubmitPluginTest extends TestCase
 {
     /** @var int */
     private $collections = 0;
+
+    /** @var array Totals collections at the time of each cart save. */
+    private $saves = [];
+
+    private function plugin(CustomPriceApplier $applier): AccountPriceSubmitPlugin
+    {
+        $repository = $this->createMock(CartRepositoryInterface::class);
+        $repository->method('save')->willReturnCallback(function (): void {
+            $this->saves[] = $this->collections;
+        });
+
+        return new AccountPriceSubmitPlugin($applier, $repository);
+    }
 
     private function quote(array $items = []): Quote
     {
@@ -62,7 +77,7 @@ class AccountPriceSubmitPluginTest extends TestCase
         $applier = $this->createMock(CustomPriceApplier::class);
         $applier->expects(self::once())->method('apply')->with($quote, true)->willReturn(true);
 
-        (new AccountPriceSubmitPlugin($applier))->beforeSubmit($this->createMock(QuoteManagement::class), $quote);
+        $this->plugin($applier)->beforeSubmit($this->createMock(QuoteManagement::class), $quote);
 
         self::assertSame(1, $this->collections);
     }
@@ -72,12 +87,48 @@ class AccountPriceSubmitPluginTest extends TestCase
         $applier = $this->createMock(CustomPriceApplier::class);
         $applier->method('apply')->willReturn(false);
 
-        (new AccountPriceSubmitPlugin($applier))->beforeSubmit(
+        $this->plugin($applier)->beforeSubmit(
             $this->createMock(QuoteManagement::class),
             $this->quote()
         );
 
         self::assertSame(0, $this->collections);
+    }
+
+    public function testAShownAccountPriceThatCannotBeConfirmedStopsTheOrderOnce(): void
+    {
+        $quote = $this->quote();
+        $applier = $this->createMock(CustomPriceApplier::class);
+        $applier->method('apply')->willReturnCallback(static function (Quote $quote): bool {
+            $quote->setData(CustomPriceApplier::UNCONFIRMED, true);
+
+            return true;
+        });
+        $applier->expects(self::once())->method('acknowledge')->with($quote);
+
+        try {
+            $this->plugin($applier)->beforeSubmit($this->createMock(QuoteManagement::class), $quote);
+            self::fail('the order must not be placed at a price the buyer has not seen');
+        } catch (LocalizedException $e) {
+            self::assertStringContainsString('Please review your cart.', $e->getMessage());
+        }
+        self::assertSame([1], $this->saves, 'the cart is saved with its new totals');
+    }
+
+    public function testStorePricesSeenAllAlongDoNotStopTheOrder(): void
+    {
+        $quote = $this->quote();
+        $applier = $this->createMock(CustomPriceApplier::class);
+        $applier->method('apply')->willReturnCallback(static function (Quote $quote): bool {
+            $quote->setData(CustomPriceApplier::FALLBACK_FLAG, true);
+            $quote->setData(CustomPriceApplier::UNCONFIRMED, false);
+
+            return false;
+        });
+        $applier->expects(self::never())->method('acknowledge');
+
+        $this->plugin($applier)->beforeSubmit($this->createMock(QuoteManagement::class), $quote);
+        self::assertSame([], $this->saves);
     }
 
     public function testAStaleCachedPriceIsNeverChargedAtSubmit(): void
@@ -148,7 +199,7 @@ class AccountPriceSubmitPluginTest extends TestCase
         $build()->apply($quote);
         self::assertSame(7.5, $line->getData('custom_price'), 'control: the cart path serves the cached price');
 
-        (new AccountPriceSubmitPlugin($build()))->beforeSubmit($this->createMock(QuoteManagement::class), $quote);
+        $this->plugin($build())->beforeSubmit($this->createMock(QuoteManagement::class), $quote);
 
         self::assertSame(9.25, $line->getData('custom_price'));
         self::assertSame(9.25, $line->getCalculationPrice(), 'the order line\'s price (calculation_price)');

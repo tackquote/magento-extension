@@ -115,6 +115,12 @@ class StorefrontClient
     private const UPLOAD_TIMEOUT_SECONDS = 15;
 
     /**
+     * After one lookup that got no answer, the other lookups of the same PHP request do not wait
+     * as well. Counted in seconds for a long-running worker. File uploads are always tried.
+     */
+    private const SILENT_SECONDS = 30;
+
+    /**
      * A product page is waiting on this (through the browser's background request). Past
      * a couple of seconds the right answer is "show the store's own price", not "wait".
      * The WooCommerce plugin uses 5s for the same reads; this module's reads use 3s.
@@ -147,6 +153,11 @@ class StorefrontClient
      * @var PluginHeaders
      */
     private $pluginHeaders;
+
+    /**
+     * @var int Unix time until which nothing is asked, after a lookup that got no answer.
+     */
+    private $silentUntil = 0;
 
     /**
      * @param Config $config
@@ -192,7 +203,7 @@ class StorefrontClient
         }
 
         $apiKey = $this->config->getApiKey($storeId);
-        if ($apiKey === '') {
+        if ($apiKey === '' || time() < $this->silentUntil) {
             return ['ok' => false, 'status' => 0];
         }
 
@@ -228,6 +239,7 @@ class StorefrontClient
             $curl->get($url);
         } catch (\Exception $e) {
             $this->logger->warning(sprintf('TackQuote storefront %s request failed to complete.', $route));
+            $this->silentUntil = time() + self::SILENT_SECONDS;
 
             return ['ok' => false, 'status' => 0];
         }
@@ -417,8 +429,9 @@ class StorefrontClient
     /**
      * Price the whole cart in one call: `POST /storefront-pricing/cart`.
      *
-     * The options of one product count together toward a quantity discount. Only when the ping lists ServerCapabilities::CART_OPTION_PRICES. Which SKUs are one
-     * product is read from the seller's catalogue, never sent. WIRE CONTRACT, tack
+     * The options of one product count together toward a quantity discount. Only when the
+     * ping lists ServerCapabilities::CART_OPTION_PRICES. Which SKUs are one product is read from
+     * the seller's catalogue, never sent. WIRE CONTRACT, tack
      * apps/api/src/modules/pricing-rules/storefront-pricing.controller.ts (`cart`):
      *
      *   body {buyerEmail, currency?: ISO 4217, items: [{sku (<=128), quantity >= 1}] (1..500)}
@@ -482,6 +495,9 @@ class StorefrontClient
      */
     private function postPricing(string $path, array $body, string $apiKey, ?int $storeId): array
     {
+        if (time() < $this->silentUntil) {
+            return ['ok' => false, 'status' => 0];
+        }
         $label = 'storefront-pricing ' . substr($path, (int) strrpos($path, '/') + 1);
         $curl = $this->curlFactory->create();
         $curl->setTimeout(self::RESOLVE_TIMEOUT_SECONDS);
@@ -500,6 +516,7 @@ class StorefrontClient
             );
         } catch (\Exception $e) {
             $this->logger->warning(sprintf('TackQuote %s request failed to complete.', $label));
+            $this->silentUntil = time() + self::SILENT_SECONDS;
 
             return ['ok' => false, 'status' => 0];
         }

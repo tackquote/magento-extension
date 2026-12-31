@@ -37,10 +37,12 @@
  *
  * FRESH — the order submit asks with $fresh = true: memo, cache and back-off are all skipped,
  * TackQuote is asked again, and the new answer replaces the cached one. A price cached a minute
- * ago therefore never reaches an order (Plugin\Quote\AccountPriceSubmitPlugin).
+ * ago therefore never reaches an order while TackQuote answers (Plugin\Quote\AccountPriceSubmitPlugin).
  *
- * FAILURE — `fallback: true` with no prices: every line keeps Magento's price, and the order
- * records that (Observer\AccountPriceOrderComment). A failure is never cached as an answer; a
+ * FAILURE — the last good answer for exactly this customer, currency and these quantities is used
+ * for KEPT_TTL. Without one: `fallback: true` with no prices. Every line keeps Magento's price, a
+ * buyer who had been shown an account price is asked to review the cart before ordering, and the
+ * order records it (Observer\AccountPriceOrderComment). A failure is never cached as an answer; a
  * short per-cart back-off and, on HTTP 429, a store-wide one stop a page of totals collections
  * from re-asking at once.
  *
@@ -61,6 +63,9 @@ class PriceResolver
 {
     /** Seconds a cart's answer is reused for the same customer, lines and currency. */
     public const CACHE_TTL = 60;
+
+    /** Seconds the last good answer stands in when TackQuote cannot be asked. */
+    public const KEPT_TTL = 300;
 
     /** Seconds before a failed resolution of the same cart is retried (fresh ignores it). */
     public const FAILURE_BACKOFF_TTL = 30;
@@ -168,6 +173,20 @@ class PriceResolver
     }
 
     /**
+     * The server just priced a product's options together, so the cart does too.
+     *
+     * Called by the size grid as well (Model\OptionGrid\GridService): a ping that fails between
+     * the grid and the cart must not make the two disagree.
+     *
+     * @param int $storeId
+     * @return void
+     */
+    public function rememberTogether(int $storeId): void
+    {
+        $this->cache->save('1', $this->cartRouteKey($storeId), [self::CONFIG_CACHE_TAG], self::CART_ROUTE_TTL);
+    }
+
+    /**
      * The chargeable unit price of each line, keyed by AnswerMapper::lineKey().
      *
      * @param array{storeId:int,customerId:int,email:string,currency:string} $buyer
@@ -200,7 +219,7 @@ class PriceResolver
                 return $this->memo[$key] = $cached;
             }
             if ($this->cache->load($this->throttledKey($storeId)) || $this->cache->load($key . '_failed')) {
-                return $this->memo[$key] = self::FALLBACK;
+                return $this->memo[$key] = $this->kept($key);
             }
         }
 
@@ -268,7 +287,7 @@ class PriceResolver
 
             return $this->fail($key, $storeId, (int) $answer['status']);
         }
-        $this->cache->save('1', $this->cartRouteKey($storeId), [self::CONFIG_CACHE_TAG], self::CART_ROUTE_TTL);
+        $this->rememberTogether($storeId);
 
         $bySku = $this->mapper->cartPrices($answer['data'] ?? null);
         $prices = [];
@@ -290,14 +309,22 @@ class PriceResolver
      */
     private function remember(string $key, array $result): array
     {
-        $this->cache->save(
-            (string) $this->json->serialize($result),
-            $key,
-            [DataProvider::CACHE_TAG],
-            self::CACHE_TTL
-        );
+        $json = (string) $this->json->serialize($result);
+        $this->cache->save($json, $key, [DataProvider::CACHE_TAG], self::CACHE_TTL);
+        $this->cache->save($json, $key . '_kept', [DataProvider::CACHE_TAG], self::KEPT_TTL);
 
         return $result;
+    }
+
+    /**
+     * The last good answer for this cart, or the fallback.
+     *
+     * @param string $key
+     * @return array{prices: array<string, float>, fallback: bool}
+     */
+    private function kept(string $key): array
+    {
+        return $this->decode($this->cache->load($key . '_kept')) ?? self::FALLBACK;
     }
 
     /**
@@ -336,7 +363,7 @@ class PriceResolver
     }
 
     /**
-     * Record a failure and return the fallback answer.
+     * Record a failure and return the last good answer, or the fallback.
      *
      * @param string $key
      * @param int $storeId
@@ -355,7 +382,7 @@ class PriceResolver
         }
         $this->cache->save('1', $key . '_failed', [DataProvider::CACHE_TAG], self::FAILURE_BACKOFF_TTL);
 
-        return self::FALLBACK;
+        return $this->kept($key);
     }
 
     /**
