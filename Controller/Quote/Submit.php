@@ -388,6 +388,7 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
             return $this->fail(
                 $result,
                 502,
+                // phpcs:ignore Generic.Files.LineLength -- one translated sentence stays one string
                 (string) __('We could not send your quote request right now. Please try again later or contact the store.')
             );
         }

@@ -263,6 +263,7 @@ class Client
      * @param array|null $body
      * @param int|null $storeId
      * @param string $idempotencyKey
+     * @param int|null $timeoutSeconds Null for the budget the verb gives.
      * @return array{ok: bool, data?: array, status?: int, message?: string}
      */
     private function request(
@@ -356,7 +357,8 @@ class Client
              * tell "wrong key" from "missing field" from "TackQuote is down".
              */
             $this->logger->warning(sprintf('TackQuote API error %d: %s', $status, $message));
-            $code = is_array($decoded) && isset($decoded['code']) && is_string($decoded['code']) ? $decoded['code'] : '';
+            $code = is_array($decoded) ? ($decoded['code'] ?? '') : '';
+            $code = is_string($code) ? $code : '';
             if ($status === 401 && $code === 'api_key_invalid') {
                 // Lane n10 G5: TackQuote revoked this key. Hide the storefront buttons until a
                 // Test connection succeeds or another key is saved.

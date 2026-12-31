@@ -49,6 +49,8 @@ class Uninstall implements UninstallInterface
     }
 
     /**
+     * Tell TackQuote the module is being removed, when its server takes that message.
+     *
      * @param SchemaSetupInterface $setup
      * @param ModuleContextInterface $context
      * @return void
