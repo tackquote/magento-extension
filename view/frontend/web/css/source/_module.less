@@ -172,6 +172,31 @@
         .lib-button-s();
     }
 
+    //  Outlined buttons are see-through; this one floats over the page's text, so it sits on
+    //  the panel color. The `html:root body` prefix outranks the inline rule that clears the
+    //  background (StyleRules::buildCss(), 0,4,2 on hover), in every state of the button.
+    html:root body .tackquote-app--launcher-outlined .action.tackquote-widget__toggle {
+        &,
+        &:hover,
+        &:focus,
+        &:active {
+            .lib-css(background, @tackquote__panel-background);
+        }
+
+        &:hover {
+            background-image: ~'linear-gradient(color-mix(in srgb, currentColor 10%, transparent) 0 0)';
+        }
+    }
+
+    //  A comfortable touch target on phones and touch screens, whatever the size setting.
+    @media only screen and (max-width: (@screen__m - 1)), (pointer: coarse) {
+        .tackquote-widget .tackquote-widget__toggle.action {
+            box-sizing: border-box;
+            min-height: 44px;
+            min-width: 44px;
+        }
+    }
+
     //  The count, drawn like the theme's minicart counter: the button's colours inverted,
     //  so it follows the theme (and the merchant's accent) on any primary colour.
     .tackquote-widget__count {

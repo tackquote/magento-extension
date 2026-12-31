@@ -56,6 +56,13 @@
                 sortOrder="20"/>
     </type>
 
+    <!-- updateCartItems, which sets the quantity on the line itself. The module is optional. -->
+    <type name="Magento\QuoteGraphQl\Model\CartItem\DataProvider\UpdateCartItems">
+        <plugin name="tackquote_order_limit_graphql_update_guard"
+                type="TackQuote\Quotes\Plugin\Quote\OrderLimitGraphQlUpdateGuard"
+                sortOrder="20"/>
+    </type>
+
     <!-- Order placement: placeOrder / payment-information end in QuoteManagement::submit(). -->
     <type name="Magento\Quote\Model\QuoteManagement">
         <!-- Accepted quote checkout link (lane MG-QUOTE-CHECKOUT-LINK): FIRST (5) on this method,

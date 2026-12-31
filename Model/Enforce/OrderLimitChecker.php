@@ -17,13 +17,15 @@
  * minimum of 25 that the buyer has met (WooCommerce Tack_B2B_Notices::order_limit_violations()).
  * A rule on a whole product counts all its sizes and colors together (checks()). Its minimum does
  * not refuse ADDING one size, because the others may follow; a changed quantity and the order
- * submit check it.
+ * submit check it. A cart that is already outside a limit is told so on the cart page and stopped at
+ * the checkout (cartProblems()).
  * A SKU whose total is zero (removed) is not checked: a minimum applies to what is ordered.
  *
  * WHEN — adding a product (assertAdd), changing line quantities (assertItemQuantities), and
  * order submit (assertCart). A cart change checks only the SKUs it touches, so an unrelated line
  * below its own minimum never blocks adding something else (its units still count toward a rule
  * on the product both belong to); the order submit checks everything.
+ * Lowering a quantity that is over its maximum is accepted even when it stays over.
  *
  * WORDING — "<product>: <the notice's own sentence>" and then what is TRUE of the cart, the
  * sentence coming from Model\B2bDisplay\Presenter::limitSentence(), so the refusal repeats
@@ -55,6 +57,9 @@ use TackQuote\Quotes\Model\Config;
 
 class OrderLimitChecker
 {
+    /** Different SKUs up to which the cart page and the checkout page ask TackQuote. */
+    public const PAGE_SKUS = 30;
+
     /** The kinds of limit a cart is checked against; any other kind is not applied by this store. */
     public const ENFORCED_TYPES = ['product_qty', 'per_product_qty', 'order_total'];
 
@@ -130,10 +135,11 @@ class OrderLimitChecker
      * @param string $sku
      * @param float $qty
      * @param string $name
+     * @param int|null $replaces The cart line this one takes the place of (its options were edited).
      * @return void
      * @throws LocalizedException
      */
-    public function assertAdd(Quote $quote, string $sku, float $qty, string $name): void
+    public function assertAdd(Quote $quote, string $sku, float $qty, string $name, ?int $replaces = null): void
     {
         $buyer = $this->buyer($quote);
         $sku = trim($sku);
@@ -141,14 +147,14 @@ class OrderLimitChecker
             return;
         }
 
-        $totals = $this->totals($quote, []);
+        $totals = $this->totals($quote, $replaces === null ? [] : [(string) $replaces => 0.0]);
         $totals[$sku] = [
             'qty' => ($totals[$sku]['qty'] ?? 0.0) + $qty,
             'name' => $totals[$sku]['name'] ?? $name,
         ];
 
         // The add is refused, so the cart keeps only what it already held.
-        $said = function (float $total) use ($qty): string {
+        $said = $replaces !== null ? $this->saidOfAChange() : function (float $total) use ($qty): string {
             $inCart = $total - $qty;
 
             return $inCart > 0
@@ -196,12 +202,69 @@ class OrderLimitChecker
             $buyer,
             $totals,
             $touched,
-            function (float $total, bool $several): string {
-                return $several
-                    ? (string) __('With this change you would have %1 in your cart.', $this->quantity($total))
-                    : (string) __('You asked for %1.', $this->quantity($total));
-            }
+            $this->saidOfAChange(),
+            false,
+            $this->totals($quote, [])
         ));
+    }
+
+    /**
+     * What a refused quantity change would have made of the cart.
+     *
+     * @return callable
+     */
+    private function saidOfAChange(): callable
+    {
+        return function (float $total, bool $several): string {
+            return $several
+                ? (string) __('With this change you would have %1 in your cart.', $this->quantity($total))
+                : (string) __('You asked for %1.', $this->quantity($total));
+        };
+    }
+
+    /**
+     * What the cart page says and the checkout stops for: every quantity bound the cart breaks.
+     *
+     * A cart can be over a limit without a refusal: lines a visitor added before signing in, or a
+     * rule made after they were added. Order totals wait for the order, when shipping is known.
+     * One request to TackQuote per SKU could keep a page waiting, so a cart of more than PAGE_SKUS
+     * different SKUs is checked when the order is placed, and the first lookup that fails ends
+     * the asking: what TackQuote answered until then is still checked.
+     *
+     * @param Quote $quote
+     * @return string[]
+     */
+    public function cartProblems(Quote $quote): array
+    {
+        $buyer = $this->buyer($quote);
+        $totals = $buyer === null ? [] : $this->totals($quote, []);
+        if ($buyer === null || count($totals) > self::PAGE_SKUS) {
+            return [];
+        }
+
+        $asked = [];
+        foreach (array_filter($totals, static function (array $line): bool {
+            return $line['qty'] > 0;
+        }) as $sku => $line) {
+            $asked[$sku] = $line;
+            if ($this->provider->forSku($buyer, (string) $sku) === null) {
+                break;
+            }
+        }
+
+        return $this->quantityViolations($buyer, $asked, null, $this->saidOfTheCart());
+    }
+
+    /**
+     * What is in the cart now.
+     *
+     * @return callable
+     */
+    private function saidOfTheCart(): callable
+    {
+        return function (float $total): string {
+            return (string) __('You have %1 in your cart.', $this->quantity($total));
+        };
     }
 
     /**
@@ -219,9 +282,7 @@ class OrderLimitChecker
         }
 
         $totals = $this->totals($quote, []);
-        $messages = $this->quantityViolations($buyer, $totals, null, function (float $total): string {
-            return (string) __('You have %1 in your cart.', $this->quantity($total));
-        });
+        $messages = $this->quantityViolations($buyer, $totals, null, $this->saidOfTheCart());
 
         $bounds = [];
         foreach (array_keys($totals) as $sku) {
@@ -302,6 +363,8 @@ class OrderLimitChecker
      * @param array<string,true>|null $touched The SKUs that change; null checks the whole cart.
      * @param callable $said What is true of the cart: (float total, bool several SKUs) => sentence.
      * @param bool $adding An option is being added: the others can still meet a product's minimum.
+     * @param array<string,array{qty:float,name:string}>|null $now The cart before the change: bringing a
+     *        quantity down toward its maximum is not refused, the cart page still states the limit.
      * @return string[]
      */
     private function quantityViolations(
@@ -309,13 +372,19 @@ class OrderLimitChecker
         array $totals,
         ?array $touched,
         callable $said,
-        bool $adding = false
+        bool $adding = false,
+        ?array $now = null
     ): array {
         $messages = [];
         foreach ($this->checks($buyer, $totals, $touched) as $check) {
             $min = $check['complete'] && !($adding && $check['whole']) ? $check['min'] : null;
             $below = $min !== null && $check['qty'] < $min;
             $above = $check['max'] !== null && $check['qty'] > $check['max'];
+            if ($above && $now !== null) {
+                $above = $check['qty'] >= array_sum(
+                    array_column(array_intersect_key($now, array_flip($check['skus'])), 'qty')
+                );
+            }
             if (!$below && !$above) {
                 continue;
             }

@@ -115,6 +115,23 @@
                 sortOrder="20"/>
     </type>
 
+    <!-- The cart page's check of its form, before it posts it. -->
+    <type name="Magento\Checkout\Controller\Cart\UpdateItemQty">
+        <plugin name="tackquote_order_limit_item_qty_guard"
+                type="TackQuote\Quotes\Plugin\Checkout\OrderLimitItemQtyGuard"
+                sortOrder="20"/>
+    </type>
+    <type name="TackQuote\Quotes\Plugin\Checkout\OrderLimitItemQtyGuard">
+        <arguments>
+            <argument name="checkoutSession" xsi:type="object">Magento\Checkout\Model\Session\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="TackQuote\Quotes\Observer\OrderLimitCartNotice">
+        <arguments>
+            <argument name="checkoutSession" xsi:type="object">Magento\Checkout\Model\Session\Proxy</argument>
+        </arguments>
+    </type>
+
     <!-- The checkout route itself. -->
     <type name="Magento\Checkout\Controller\Index\Index">
         <!-- Accepted quote checkout link (lane MG-QUOTE-CHECKOUT-LINK): FIRST (5) on this method,

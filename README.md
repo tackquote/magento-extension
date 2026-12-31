@@ -1099,10 +1099,18 @@ are declared in `etc/frontend/di.xml` and the three Web API areas only).
   older TackQuote sends none, then the one bound the product page's notice states) and, when the
   order is placed, every `order_total` rule in the cart's currency or with no currency, compared
   with the order's grand total. TackQuote sends no quantity step, so none is enforced.
-- **When.** Adding to the cart (`Quote::addProduct()`), the cart page's update and the mini
-  cart's quantity change (`Cart::updateItems()`), the Web API's quantity change
-  (`CartItemRepositoryInterface::save()`), and order placement (`QuoteManagement::submit()`,
-  which catches every other path). Quantities are summed per SKU across the cart's lines.
+- **When.** Adding to the cart (`Quote::addProduct()`; for a configurable product the chosen
+  option's SKU is checked), the cart page's update, its check before the update
+  (`checkout/cart/updateItemQty`) and the mini cart's quantity change (`Cart::updateItems()`), the
+  Web API's quantity change (`CartItemRepositoryInterface::save()`), GraphQL `updateCartItems`,
+  and order placement (`QuoteManagement::submit()`, which catches every other path). Quantities
+  are summed per SKU across the cart's lines. Bundles and grouped products are not checked when
+  added, only from the cart page on.
+- **A cart that is already outside a limit**, for example after a guest's cart joined the
+  customer's at sign-in (which is never refused), names every broken limit on the cart page. The
+  checkout buttons are gone and the checkout pages lead back to the cart until it is corrected.
+  A quantity over its maximum can be lowered step by step. Order totals are checked when the order
+  is placed. A cart with more than 30 different SKUs is checked at order placement only.
 - **A rule on a whole product** counts all its sizes and colors together, as on a quote, with
   one message: at least 3 is met by 2 S and 2 M, at most 10 refuses 6 S and 6 M. A rule on one
   SKU stays on that SKU. The product's minimum does not refuse adding a single size; changing a
@@ -1874,6 +1882,11 @@ magento-extension/                              (repository root)
   sizes and colors together, in the cart and when the order is placed, with one message. Every
   quantity rule that applies is checked, and rules for the customer's company too. Needs a current
   TackQuote; with an older one the cart checks as before.
+- **Order limits for products with options.** The chosen size or color is checked when it is added
+  and when its quantity changes. Before, a product with options was stopped only when the order was
+  placed. A cart that is already outside a limit says so on the cart page and cannot go to checkout.
+- **Quote list button.** With outlined buttons it now has a solid background, so the page's text
+  no longer shows through. On phones and touch screens it is at least 44 px tall.
 - **When TackQuote cannot be reached at checkout.** The account price confirmed in the last
   5 minutes is used. Without one, a customer who had seen an account price is asked to review the
   cart before ordering, instead of being charged the store's price without notice.

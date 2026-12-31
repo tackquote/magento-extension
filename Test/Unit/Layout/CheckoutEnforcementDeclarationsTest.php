@@ -124,6 +124,33 @@ class CheckoutEnforcementDeclarationsTest extends TestCase
             'Magento\Checkout\Model\Cart',
             $plugins['TackQuote\Quotes\Plugin\Checkout\OrderLimitUpdateItemsGuard']['type'] ?? null
         );
+        self::assertSame(
+            'Magento\Checkout\Controller\Cart\UpdateItemQty',
+            $plugins['TackQuote\Quotes\Plugin\Checkout\OrderLimitItemQtyGuard']['type'] ?? null
+        );
+        self::assertSame(
+            'Magento\QuoteGraphQl\Model\CartItem\DataProvider\UpdateCartItems',
+            $this->plugins('etc/graphql/di.xml')['TackQuote\Quotes\Plugin\Quote\OrderLimitGraphQlUpdateGuard']['type']
+                ?? null
+        );
+    }
+
+    public function testTheCartPageAndEveryCheckoutPageNameTheBrokenLimits(): void
+    {
+        $observed = [];
+        foreach ($this->xml('etc/frontend/events.xml')->event as $event) {
+            foreach ($event->observer as $observer) {
+                if ((string) $observer['instance'] === 'TackQuote\Quotes\Observer\OrderLimitCartNotice') {
+                    $observed[] = (string) $event['name'];
+                }
+            }
+        }
+
+        self::assertSame([
+            'controller_action_predispatch_multishipping',
+            'controller_action_predispatch_checkout_cart_index',
+            'controller_action_predispatch_checkout_index_index',
+        ], $observed);
     }
 
     public function testNothingIsDeclaredWhereTheAdminWouldRunIt(): void

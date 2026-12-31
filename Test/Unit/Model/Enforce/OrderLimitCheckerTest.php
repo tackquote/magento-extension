@@ -560,4 +560,118 @@ class OrderLimitCheckerTest extends TestCase
             $this->checker()->assertAdd($this->quote([]), 'A', 1, 'Widget');
         }));
     }
+
+    /**
+     * What the cart page says; nothing is refused.
+     */
+    private function problems(Quote $quote): array
+    {
+        return $this->checker()->cartProblems($quote);
+    }
+
+    public function testACartThatIsAlreadyOverALimitIsNamedOnTheCartPage(): void
+    {
+        $this->answers['A'] = self::limited(3, 10);
+        $this->answers['B'] = self::limited(3, 10);
+        $quote = $this->quote([$this->line(1, 'A', 18), $this->line(2, 'B', 2, 'Mug'), $this->line(3, 'C', 99)]);
+        $this->answers['C'] = ['status' => 'none'];
+
+        self::assertSame([
+            'Widget: Order between 3 and 10 units of this product. You have 18 in your cart.',
+            'Mug: Order between 3 and 10 units of this product. You have 2 in your cart.',
+        ], $this->problems($quote));
+    }
+
+    public function testTheCartPageCountsAWholeProductTogether(): void
+    {
+        $this->shirt(self::rule(3, 10));
+
+        self::assertSame([], $this->problems($this->sizes(2, 2)));
+        self::assertSame(
+            ['Shirt: Order between 3 and 10 units of this product. You have 12 in your cart.'],
+            $this->problems($this->sizes(6, 6))
+        );
+    }
+
+    public function testTheCartPageIsSilentForAnyoneTheLimitsDoNotHold(): void
+    {
+        $this->answers['A'] = self::limited(3, 10);
+        $quote = $this->quote([$this->line(1, 'A', 18)]);
+
+        $this->buyer = null;
+        self::assertSame([], $this->problems($quote));
+        $this->buyer = self::BUYER;
+        $this->enabled = false;
+        self::assertSame([], $this->problems($quote));
+        self::assertSame([], $this->asked);
+    }
+
+    public function testTheCartPageStopsAskingAtTheFirstFailedLookup(): void
+    {
+        $this->answers['A'] = self::limited(3, 10);
+        $this->answers['D'] = self::limited(3, 10);
+        $quote = $this->quote([
+            $this->line(1, 'A', 18),
+            $this->line(2, 'DOWN', 1),
+            $this->line(3, 'D', 18),
+        ]);
+
+        self::assertCount(1, $this->problems($quote), 'what was answered is still said');
+        self::assertNotContains('D', $this->asked);
+    }
+
+    public function testACartOfManyProductsIsCheckedAtTheOrderOnly(): void
+    {
+        $lines = [];
+        for ($i = 0; $i < OrderLimitChecker::PAGE_SKUS; $i++) {
+            $this->answers['P' . $i] = self::limited(3, 10);
+            $lines[] = $this->line($i + 1, 'P' . $i, 18, 'Product ' . $i);
+        }
+        self::assertCount(OrderLimitChecker::PAGE_SKUS, $this->problems($this->quote($lines)));
+
+        $lines[] = $this->line(99, 'P0', 1);
+        self::assertCount(OrderLimitChecker::PAGE_SKUS, $this->problems($this->quote($lines)), 'lines are not SKUs');
+
+        $lines[] = $this->line(100, 'ONE-MORE', 1);
+        self::assertSame([], $this->problems($this->quote($lines)));
+    }
+
+    public function testAnOverLimitQuantityMayBeLowered(): void
+    {
+        $this->answers['A'] = self::limited(3, 10);
+        $quote = $this->quote([$this->line(1, 'A', 18)]);
+
+        self::assertNull($this->change($quote, [1 => 12]), 'the cart page still says it is over');
+        self::assertNotNull($this->change($quote, [1 => 19]));
+        self::assertNotNull($this->change($quote, [1 => 18]), 'no better than before');
+        self::assertNotNull($this->change($quote, [1 => 2]), 'below the minimum is still refused');
+    }
+
+    public function testLoweringOneSizeOfAnOverLimitProductIsAccepted(): void
+    {
+        $this->shirt(self::rule(3, 10));
+
+        self::assertNull($this->change($this->sizes(12, 8), [1 => 5]));
+        self::assertNotNull($this->change($this->sizes(12, 8), [1 => 5, 2 => 15]));
+    }
+
+    public function testEditingALineDoesNotCountItTwice(): void
+    {
+        $this->answers['A'] = self::limited(3, 10);
+        $this->answers['B'] = self::limited(3, 10);
+        $quote = $this->quote([$this->line(1, 'A', 8), $this->line(2, 'B', 4)]);
+        $edit = function (string $sku, float $qty, ?int $line) use ($quote): ?string {
+            return $this->refusal(function () use ($quote, $sku, $qty, $line): void {
+                $this->checker()->assertAdd($quote, $sku, $qty, 'Widget', $line);
+            });
+        };
+
+        self::assertNull($edit('A', 9, 1));
+        self::assertNotNull($edit('A', 9, null), 'a plain add joins the line');
+        // Line 1 turned into B joins the B already there: 4 + 8.
+        self::assertSame(
+            'Widget: Order between 3 and 10 units of this product. You asked for 12.',
+            $edit('B', 8, 1)
+        );
+    }
 }

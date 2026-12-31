@@ -55,6 +55,30 @@ class StylingTest extends TestCase
         self::assertSame('', $styling->getInlineCss());
     }
 
+    /**
+     * The outlined launcher floats over the page's text: _module.less must give it a solid
+     * background that outranks the inline rule clearing it, and a touch size on phones.
+     */
+    public function testTheFloatingButtonIsSolidWhenOutlinedAndBigEnoughToTouch(): void
+    {
+        $less = (string) file_get_contents(__DIR__ . '/../../../view/frontend/web/css/source/_module.less');
+
+        self::assertMatchesRegularExpression(
+            '/html:root body \.tackquote-app--launcher-outlined \.action\.tackquote-widget__toggle \{'
+            . '\s+&,\s+&:hover,\s+&:focus,\s+&:active \{\s+\.lib-css\(background, @tackquote__panel-background\);/',
+            $less
+        );
+        self::assertMatchesRegularExpression(
+            '/@media only screen and \(max-width: \(@screen__m - 1\)\), \(pointer: coarse\) \{'
+            . '\s+\.tackquote-widget \.tackquote-widget__toggle\.action \{[^}]*min-height: 44px;/',
+            $less
+        );
+        self::assertStringContainsString(
+            'html:root body .action.tackquote-widget__toggle{',
+            str_replace(',', '{', (new StyleRules())->buildCss('', 'outlined', '20', ''))
+        );
+    }
+
     public function testSavedValuesReachTheTemplates(): void
     {
         $styling = $this->styling([
@@ -72,7 +96,7 @@ class StylingTest extends TestCase
         self::assertSame(32, $styling->getLauncherOffset());
         self::assertSame('My quote', $styling->getLauncherLabel());
         self::assertSame(
-            'tackquote-app--launcher-left tackquote-app--launcher-compact',
+            'tackquote-app--launcher-left tackquote-app--launcher-compact tackquote-app--launcher-outlined',
             $styling->getLauncherClasses()
         );
         self::assertTrue($styling->hasCustomCss());

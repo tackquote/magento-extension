@@ -28,6 +28,17 @@
     <event name="controller_action_predispatch_multishipping">
         <observer name="tackquote_quote_only_multishipping_guard"
                   instance="TackQuote\Quotes\Observer\QuoteOnlyMultishippingGuard"/>
+        <observer name="tackquote_order_limit_cart_notice"
+                  instance="TackQuote\Quotes\Observer\OrderLimitCartNotice"/>
+    </event>
+    <!-- Order limits a cart already breaks: said on the cart page, and the checkout stays shut. -->
+    <event name="controller_action_predispatch_checkout_cart_index">
+        <observer name="tackquote_order_limit_cart_notice"
+                  instance="TackQuote\Quotes\Observer\OrderLimitCartNotice"/>
+    </event>
+    <event name="controller_action_predispatch_checkout_index_index">
+        <observer name="tackquote_order_limit_cart_notice"
+                  instance="TackQuote\Quotes\Observer\OrderLimitCartNotice"/>
     </event>
     <!--
       Buyer-group rules (Model\Groups\*). Payment methods by buyer group: refused at listing
