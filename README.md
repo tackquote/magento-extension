@@ -1795,7 +1795,7 @@ magento-extension/                              (repository root)
 
 ## Changelog
 
-### 1.8.1 (unreleased)
+### 1.8.1 (2026-12-31)
 
 - **Net terms for buyers with no credit limit.** When a buyer's net terms in TackQuote have no
   credit limit, "Pay on net terms" is now offered at checkout. Before, it stayed hidden for
