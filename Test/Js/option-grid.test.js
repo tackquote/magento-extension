@@ -31,7 +31,9 @@ function page(options) {
             offered: [],
             removed: 0,
             mounted: null,
-            near: null
+            near: null,
+            pageColor: 'rgb(255, 255, 255)',
+            set: {}
         }, options),
         jquery = function () {
             return {
@@ -48,7 +50,7 @@ function page(options) {
     global.window = {
         URLSearchParams: URLSearchParams,
         setTimeout: function (fn) { setImmediate(fn); },
-        getComputedStyle: function () { return {backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)'}; },
+        getComputedStyle: function () { return {backgroundColor: p.pageColor, color: 'rgb(0, 0, 0)'}; },
         fetch: function (url, init) {
             p.fetches.push([url, init]);
             if (p.answer === null) {
@@ -73,7 +75,7 @@ function page(options) {
     };
     p.element = {
         parentElement: null,
-        style: {setProperty: function () {}},
+        style: {setProperty: function (name, value) { p.set[name] = value; }},
         remove: function () { p.removed += 1; }
     };
     p.start = factory(jquery, function () {}, {invalidate: function () {}, reload: function () {}}, {
@@ -177,13 +179,55 @@ test('colors are readable whatever the theme gives', function () {
         white = [255, 255, 255, 1],
         black = [0, 0, 0, 1],
         pale = [230, 230, 230, 1],
-        blue = [0, 60, 160, 1];
+        blue = [0, 60, 160, 1],
+        messages = {good: [27, 110, 60, 1], bad: [179, 38, 30, 1], warn: [138, 75, 0, 1]};
 
     assert.deepStrictEqual(palette({page: white, text: black, fill: blue, words: white}),
-        {page: white, text: black, accent: blue, onAccent: white, dark: false});
+        Object.assign({page: white, text: black, accent: blue, onAccent: white, dark: false}, messages));
     assert.deepStrictEqual(palette({page: white, text: pale, fill: pale, words: white}),
-        {page: white, text: black, accent: black, onAccent: white, dark: false});
+        Object.assign({page: white, text: black, accent: black, onAccent: white, dark: false}, messages));
     assert.strictEqual(palette({page: black, text: null, fill: null, words: null}).dark, true);
+});
+
+test('green, red and amber are used only where they can be read', function () {
+    var palette = page().start.parts.palette;
+
+    // WCAG 2 contrast, worked out here on its own.
+    const light = (c) => {
+        const [r, g, b] = c.map((n) => (n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    };
+    const on = (gray) => {
+        const p = palette({ page: [gray, gray, gray, 1], text: null, fill: null, words: null });
+        return [p.good, p.bad, p.warn].map((c) => c.slice(0, 3));
+    };
+    for (let gray = 0; gray <= 255; gray++) {
+        for (const c of on(gray)) {
+            const pair = [light(c), light([gray, gray, gray])];
+            const ratio = Math.max(...pair) / Math.min(...pair);
+            assert.ok(ratio >= 4.5, `${c} on gray ${gray} is ${ratio.toFixed(2)}:1`);
+        }
+    }
+
+    // On a white and on a black page they are the shared grid's own.
+    const sheet = fs.readFileSync(path.join(JS, 'shared', 'option-grid.js'), 'utf8');
+    ['good', 'bad', 'warn'].forEach((name, i) => {
+        const own = [...sheet.matchAll(new RegExp(`var\\(--tq-${name},#(\\w{6})\\)`, 'g'))].map((m) =>
+            m[1].match(/../g).map((hex) => parseInt(hex, 16))
+        );
+        assert.deepStrictEqual(own, [on(255)[i], on(0)[i]], name);
+    });
+});
+
+test('the message colors reach the grid', async function () {
+    var p = page({pageColor: 'rgb(136, 136, 136)', answer: {status: 200, body: {status: 'ok', grid: {name: 'Hoodie'}, text: {}, cart: true}}});
+
+    p.start({productId: '9', gridUrl: '/show'}, p.element);
+    p.near([{isIntersecting: true}]);
+    await settle();
+    ['--tq-good', '--tq-bad', '--tq-warn'].forEach(function (name) {
+        assert.strictEqual(p.set[name], 'rgb(0, 0, 0)', name);
+    });
 });
 
 test('nothing is asked before the grid is near, and the page is left alone without one', async function () {
