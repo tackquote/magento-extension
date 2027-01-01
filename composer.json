@@ -34,6 +34,7 @@
   "autoload": {
     "files": ["registration.php"],
     "psr-4": {
+      "TackQuote\\Quotes\\Api\\": "Api/",
       "TackQuote\\Quotes\\Block\\": "Block/",
       "TackQuote\\Quotes\\Controller\\": "Controller/",
       "TackQuote\\Quotes\\Cron\\": "Cron/",

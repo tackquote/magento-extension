@@ -1,0 +1,17 @@
+{
+    "tackquote_priced_order": {
+        "column": {
+            "reference": true,
+            "claim": true,
+            "claimed_at": true,
+            "quote_id": true,
+            "order_id": true,
+            "increment_id": true,
+            "total": true,
+            "currency": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    }
+}

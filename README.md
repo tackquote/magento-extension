@@ -1295,6 +1295,40 @@ such a line.
 **Not cached.** The landing page's notice block is `cacheable="false"`; a successful link is a
 redirect. The token is never put in a redirect target or a log line.
 
+## Accepted quotes placed as orders by TackQuote
+
+When a seller turns an accepted quote into a Magento order in TackQuote, TackQuote asks this module
+to place it, so the order has the prices the buyer accepted. Without the module's endpoint the order
+is built through Magento's own REST cart, which takes no price, and gets the store's catalog prices.
+
+| Route | What it does |
+|---|---|
+| `GET /rest/<store view>/V1/tackquote/priced-orders` | Says whether this store can (`ready`, or `unsupported` with a reason) |
+| `POST /rest/<store view>/V1/tackquote/priced-orders` | Places the order of one accepted quote |
+
+- **Permission.** Both need the ACL resource `TackQuote_Quotes::priced_orders`, "Place orders at
+  agreed quote prices". An integration made before this version does not have it: open
+  System > Integrations, edit the TackQuote integration, tick it under API, save, and authorize the
+  integration again. Until then orders are placed as before and TackQuote tells the seller.
+- **Price.** Each line gets its accepted price as Magento's custom price, and the store's cart price
+  rules do not touch it (`no_discount`). Stock and quantity rules still apply.
+- **Checked before it is placed.** Every line, the tax and the whole total are compared with what the
+  buyer accepted. A difference is a refusal that names the line; no order is placed.
+- **Once.** The request carries a reference. `tackquote_priced_order` keeps which order it became, so
+  a repeat answers that order and never places a second one.
+- **Quotes it does not take.** A quote with its own discount, charges, shipping or tax is not sent
+  here, and a store that enters catalog prices including tax answers `unsupported`.
+- **Delivery and payment.** The order has the delivery line "As agreed on the quote" at 0 and the
+  payment method Check / Money Order, which must be switched on. The delivery line is the carrier
+  `tackquote`; it answers only while such an order is being placed, so a shopper never sees it.
+- **Address.** The quote's address. A part the quote does not have is written as "N/A"; with no
+  address at all, the country, region and postcode are the store's shipping origin.
+
+Reasons the POST answers with: `invalid`, `tax_included`, `currency`, `unknown_product`,
+`choose_option`, `custom_options`, `not_orderable`, `address`, `shipping`, `line_total`, `store_tax`,
+`total`, `payment`, `not_accepted` and `busy` (another request holds the reference, for at most
+15 minutes). The detail of `not_accepted` is in Magento's log and never in the answer.
+
 ## Shopper errors, revoked keys and lifecycle notices (1.7.0)
 
 - **Shopper errors.** A failed quote request shows one fixed translated line. TackQuote's
@@ -1494,7 +1528,7 @@ reason.
 the module root (`"TackQuote\\Quotes\\": ""`), which made
 `TackQuote\Quotes\Test\Unit\Controller\Quote\SubmitTest` — and therefore PHPUnit, an
 undeclared dependency — resolvable on a live store. The production map now names only the
-namespaces that ship code (`Block\`, `Controller\`, `Cron\`, `Model\`, `Observer\`,
+namespaces that ship code (`Api\`, `Block\`, `Controller\`, `Cron\`, `Model\`, `Observer\`,
 `Plugin\`, `Setup\`, `ViewModel\`), and `Test\` lives in `autoload-dev`. **Adding a new top-level source directory
 means adding it to `autoload.psr-4`**; that is the cost of not mapping the root.
 
@@ -1675,7 +1709,12 @@ magento-extension/                              (repository root)
 ├── i18n/{de_DE,es_ES,fr_FR,it_IT,ja_JP,nl_NL,pt_BR}.csv   The seven translations
 ├── etc/module.xml                              Module declaration + sequence
 ├── etc/config.xml                              Defaults: switches off, styling as it always looked
-├── etc/acl.xml                                 Admin ACL: dashboard tree, connect, config resource
+├── etc/acl.xml                                 Admin ACL: dashboard tree, connect, priced orders, config
+├── etc/webapi.xml                              REST: /V1/tackquote/priced-orders
+├── etc/db_schema.xml                           Table tackquote_priced_order (and its whitelist)
+├── Api/                                        The priced order service and its data interfaces
+├── Model/PricedOrder/                          Places an accepted quote: checks, cart, ledger
+├── Model/Carrier/AgreedShipping.php            The free delivery line of those orders only
 ├── etc/crontab.xml                             Starts the two checks every minute
 ├── etc/adminhtml/events.xml                    Flush the policy when settings are saved
 ├── etc/adminhtml/menu.xml                      TackQuote sidebar menu (Overview, Settings)
@@ -1871,6 +1910,15 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### Unreleased
+
+- **Orders at the agreed prices.** An accepted quote that TackQuote turns into an order here has the
+  prices the buyer accepted, line by line, and is placed once. It needs a new permission: open
+  System > Integrations, edit the TackQuote integration, tick "Place orders at agreed quote prices"
+  under API, save, and authorize it again. Until then orders are placed as before. See "Accepted
+  quotes placed as orders by TackQuote".
+- New table `tackquote_priced_order`: run `bin/magento setup:upgrade`, as for every release.
 
 ### 1.9.0 (2027-01-01)
 

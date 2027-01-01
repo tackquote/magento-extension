@@ -201,6 +201,13 @@ class ConfigPathInvarianceTest extends TestCase
         'tackquote_quotes/quote_request/enable_target_price' => '0',
     ];
     private const DEFAULTS_ADDED = [
+        // The delivery line of an order TackQuote places for an accepted quote.
+        'carriers/tackquote/active' => '1',
+        'carriers/tackquote/model' => 'TackQuote\\Quotes\\Model\\Carrier\\AgreedShipping',
+        'carriers/tackquote/name' => 'As agreed on the quote',
+        'carriers/tackquote/sallowspecific' => '0',
+        'carriers/tackquote/showmethod' => '0',
+        'carriers/tackquote/title' => 'Delivery',
         'tackquote_quotes/option_grid/enabled' => '0',
         'tackquote_quotes/option_grid/visitor_prices' => '1',
         'tackquote_quotes/forms/enable_my_quotes_tab' => '0',

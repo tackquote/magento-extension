@@ -14,6 +14,16 @@
     <preference for="TackQuote\Quotes\Model\QuoteOnly\VisitorContextInterface"
                 type="TackQuote\Quotes\Model\QuoteOnly\NoVisitorContext"/>
 
+    <!-- The order of an accepted quote at its accepted prices: etc/webapi.xml. -->
+    <preference for="TackQuote\Quotes\Api\PricedOrderManagementInterface"
+                type="TackQuote\Quotes\Model\PricedOrder\Management"/>
+    <preference for="TackQuote\Quotes\Api\Data\PricedOrderInterface"
+                type="TackQuote\Quotes\Model\PricedOrder\Order"/>
+    <preference for="TackQuote\Quotes\Api\Data\PricedOrderLineInterface"
+                type="TackQuote\Quotes\Model\PricedOrder\Line"/>
+    <preference for="TackQuote\Quotes\Api\Data\PricedOrderResultInterface"
+                type="TackQuote\Quotes\Model\PricedOrder\Result"/>
+
     <!--
       "Pay on net terms" (payment code tackquote_net_terms), lane MG-FORMS-TERMS.
 
