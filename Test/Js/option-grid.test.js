@@ -14,7 +14,7 @@ var assert = require('assert'),
     JS = path.join(__dirname, '..', '..', 'view', 'frontend', 'web', 'js'),
     // The file every TackQuote storefront ships. Change it in tack's packages/widget, copy it
     // here, and change this line with it.
-    SHARED = 'b906f5559a8ceb050ce460f8ca726e4c2aabea3f634e7d557a517ca6c60fffb2',
+    SHARED = '03f4533cb3c5164b980af56cbf0afeb9d7ac3c726c27cf4282ff62b6c77dcb2e',
     factory = require(path.join(JS, 'option-grid.js')),
     tests = [];
 
