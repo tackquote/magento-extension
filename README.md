@@ -1872,6 +1872,13 @@ magento-extension/                              (repository root)
 
 ## Changelog
 
+### 1.9.1 (2027-01-02)
+
+- **Size and color grid on gray pages.** Messages, order limits and quantity boxes of the grid can
+  now be read on gray page backgrounds. White, light and dark pages look as before.
+- Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
+  as for every release.
+
 ### 1.9.0 (2027-01-01)
 
 - **Size and color grid.** Products with options can show one grid: type a quantity for each size
