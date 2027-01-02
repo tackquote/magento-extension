@@ -546,3 +546,5 @@
 "We could not confirm your account prices, so the order was not placed. Please review your cart.","No pudimos confirmar los precios de su cuenta, por lo que el pedido no se ha realizado. Revise su carrito."
 "Place orders at agreed quote prices","Hacer pedidos a los precios acordados en el presupuesto"
 "As agreed on the quote","Según lo acordado en la cotización"
+"Shipping address","Dirección de envío"
+"The quote does not have all of the address. Please add what is missing before you ship: %1","El presupuesto no tiene la dirección completa. Añada lo que falta antes de enviar: %1"

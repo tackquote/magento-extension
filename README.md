@@ -1340,7 +1340,8 @@ is built through Magento's own REST cart, which takes no price, and gets the sto
   that Magento puts in the checkout page's source.
 - **Address.** The quote's address. A part the quote does not have is written as "Not provided", a
   missing phone number as "-"; with no address at all, the country, region and postcode are the
-  store's shipping origin. Magento takes only some characters in a billing address (a city has no
+  store's shipping origin. A comment on the order, for you only, names the parts to add, such as
+  "City, Phone". Magento takes only some characters in a billing address (a city has no
   dot, comma or digit, a phone number no letter or dot and at most 20 characters) and refuses the
   order otherwise. The module asks Magento first and leaves out what it does not take: "St. Louis"
   becomes "St Louis", and a phone number becomes its digits, without an extension. The order then

@@ -546,3 +546,5 @@
 "We could not confirm your account prices, so the order was not placed. Please review your cart.","Wir konnten Ihre Kontopreise nicht bestätigen, daher wurde die Bestellung nicht aufgegeben. Bitte prüfen Sie Ihren Warenkorb."
 "Place orders at agreed quote prices","Bestellungen zu den vereinbarten Angebotspreisen aufgeben"
 "As agreed on the quote","Wie im Angebot vereinbart"
+"Shipping address","Lieferadresse"
+"The quote does not have all of the address. Please add what is missing before you ship: %1","Im Angebot fehlt ein Teil der Adresse. Bitte ergänzen Sie vor dem Versand: %1"

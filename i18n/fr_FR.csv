@@ -546,3 +546,5 @@
 "We could not confirm your account prices, so the order was not placed. Please review your cart.","Nous n'avons pas pu confirmer les prix de votre compte ; la commande n'a donc pas été passée. Veuillez vérifier votre panier."
 "Place orders at agreed quote prices","Passer des commandes aux prix convenus dans le devis"
 "As agreed on the quote","Comme convenu dans le devis"
+"Shipping address","Adresse de livraison"
+"The quote does not have all of the address. Please add what is missing before you ship: %1","Le devis ne contient pas toute l’adresse. Veuillez compléter avant l’expédition : %1"
