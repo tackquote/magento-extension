@@ -548,3 +548,7 @@
 "As agreed on the quote","Según lo acordado en la cotización"
 "Shipping address","Dirección de envío"
 "The quote does not have all of the address. Please add what is missing before you ship: %1","El presupuesto no tiene la dirección completa. Añada lo que falta antes de enviar: %1"
+"Please check these details. They may be missing, too long or not valid: %1.","Revise estos datos. Pueden faltar, ser demasiado largos o no ser válidos: %1."
+"This store sells to businesses only. Please enter your company name.","Esta tienda solo vende a empresas. Introduzca el nombre de su empresa."
+"Please use your company email address. Personal and temporary email addresses are not accepted here.","Use el correo electrónico de su empresa. Aquí no se aceptan direcciones personales ni temporales."
+"Details the store asks for","Datos que pide la tienda"

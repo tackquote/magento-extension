@@ -548,3 +548,7 @@
 "As agreed on the quote","見積りで合意したとおり"
 "Shipping address","配送先住所"
 "The quote does not have all of the address. Please add what is missing before you ship: %1","見積書の住所に不足があります。発送前に次の項目を入力してください: %1"
+"Please check these details. They may be missing, too long or not valid: %1.","次の項目をご確認ください。未入力、長すぎる、または無効な可能性があります: %1。"
+"This store sells to businesses only. Please enter your company name.","このストアは法人のお客様のみを対象としています。会社名を入力してください。"
+"Please use your company email address. Personal and temporary email addresses are not accepted here.","会社のメールアドレスをご使用ください。個人用や一時的なメールアドレスは使用できません。"
+"Details the store asks for","ストアが求める情報"

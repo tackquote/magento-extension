@@ -31,6 +31,7 @@ use TackQuote\Quotes\Model\IdempotencyGuard;
 use TackQuote\Quotes\Model\ProductQuoteResolver;
 use TackQuote\Quotes\Model\QuotePayloadBuilder;
 use TackQuote\Quotes\Model\QuoteRequestConfig;
+use TackQuote\Quotes\Model\RefusalText;
 use TackQuote\Quotes\Model\ServerCapabilities;
 use TackQuote\Quotes\Model\SubmissionThrottle;
 
@@ -112,6 +113,13 @@ class SubmitTest extends TestCase
      * @var bool
      */
     private $loggedIn = false;
+
+    /**
+     * Warnings in the log.
+     *
+     * @var string[]
+     */
+    private $logged = [];
 
     /**
      * Params the request mock will answer with.
@@ -244,12 +252,28 @@ class SubmitTest extends TestCase
             $this->idempotency,
             $this->customerSession,
             $this->storeManager,
-            $this->createMock(LoggerInterface::class),
+            $this->logger(),
             $this->formKey,
             $this->quoteRequestConfig,
             $this->capabilities(),
-            new QuotePayloadBuilder()
+            new QuotePayloadBuilder(),
+            new RefusalText()
         );
+    }
+
+    /**
+     * A log that keeps its warnings in $this->logged.
+     *
+     * @return LoggerInterface&MockObject
+     */
+    private function logger(): LoggerInterface
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->method('warning')->willReturnCallback(function ($line): void {
+            $this->logged[] = (string) $line;
+        });
+
+        return $logger;
     }
 
     /**
@@ -669,6 +693,43 @@ class SubmitTest extends TestCase
         $words = str_repeat('é', 600);
         $sent = $this->captureSentPayload();
         $this->assertSame(500, mb_strlen($sent['lineItems'][1]['name']));
+    }
+
+    /**
+     * @return array<string, array{0: array, 1: int, 2: string}>
+     */
+    public static function refusals(): array
+    {
+        $general = 'We could not send your quote request right now. Please try again later or contact the store.';
+        $raw = 'lineItems.0.name must be shorter than or equal to 500 characters';
+
+        return [
+            'a field of the form' => [
+                ['status' => 400, 'message' => 'phone must be a string, ' . $raw, 'fields' => ['phone', $raw]],
+                422,
+                'Please check these details. They may be missing, too long or not valid: Phone.',
+            ],
+            'nothing for the shopper' => [
+                ['status' => 422, 'message' => $raw, 'fields' => ['lineItems.0.name']], 422, $general,
+            ],
+            'a key problem' => [['status' => 401, 'message' => 'Invalid API key'], 502, $general],
+            'no answer' => [['message' => 'Could not reach the TackQuote API.'], 502, $general],
+        ];
+    }
+
+    /**
+     * @dataProvider refusals
+     */
+    public function testTheShopperReadsOurWordsAndTheLogHasTheOriginal(array $answer, int $code, string $text): void
+    {
+        $this->params = $this->listParams('');
+        $this->client->method('createQuoteRequest')->willReturn(['ok' => false] + $answer);
+
+        $this->controller()->execute();
+
+        $this->assertSame($code, $this->responseCode);
+        $this->assertSame($text, $this->responseData['message']);
+        $this->assertSame(['TackQuote quote-request failed: ' . $answer['message']], $this->logged);
     }
 
     public function testANegativeTargetPriceIsRejectedBeforeAnyQuoteIsCreated(): void
