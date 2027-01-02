@@ -1943,7 +1943,8 @@ magento-extension/                              (repository root)
   note, and only for the product page.
 - The steps above the quote form fit on a phone.
 - The quote list button no longer covers the grid's message or its buttons, and long option
-  names wrap instead of being cut.
+  names wrap instead of being cut, on a phone too. On a gray page the grid's small text can be read,
+  and its message no longer touches the buttons.
 - Every request names the installed version of this module. It always said 1.0.0 before.
 - New table `tackquote_priced_order`. It stays when the module is disabled or removed.
 - Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
