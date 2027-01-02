@@ -2,6 +2,7 @@
 <!--
   Which Magento order each accepted quote became (Model\PricedOrder\Ledger). The reference is the
   primary key: that is what stops a second order for the same quote.
+  No db_schema_whitelist.json on purpose: the table must survive a disabled module (see Ledger).
 -->
 <schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">

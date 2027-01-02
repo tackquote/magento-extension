@@ -36,13 +36,16 @@ class OrderCheck
     public function check(PricedOrderInterface $order): void
     {
         $lines = $order->getLines();
-        if (preg_match(self::REFERENCE, (string) $order->getReference()) !== 1
-            || preg_match('/^[A-Z]{3}$/', (string) $order->getCurrency()) !== 1
-            || filter_var((string) $order->getEmail(), FILTER_VALIDATE_EMAIL) === false
-            || preg_match(self::AMOUNT, (string) $order->getTotal()) !== 1
-            || !is_array($lines) || $lines === [] || count($lines) > self::MAX_LINES
-        ) {
-            throw new Refused('invalid');
+        $right = [
+            'reference' => preg_match(self::REFERENCE, (string) $order->getReference()) === 1,
+            'currency' => preg_match('/^[A-Z]{3}$/', (string) $order->getCurrency()) === 1,
+            'email' => filter_var((string) $order->getEmail(), FILTER_VALIDATE_EMAIL) !== false,
+            'total' => preg_match(self::AMOUNT, (string) $order->getTotal()) === 1,
+            'lines' => is_array($lines) && $lines !== [] && count($lines) <= self::MAX_LINES,
+        ];
+        $wrong = array_search(false, $right, true);
+        if ($wrong !== false) {
+            throw new Refused('invalid', null, $wrong);
         }
 
         $seen = [];
@@ -50,7 +53,7 @@ class OrderCheck
             $sku = $line instanceof PricedOrderLineInterface ? $this->sku($line) : '';
             // Magento would put the same SKU on one line, at one price.
             if ($sku === '' || isset($seen[mb_strtolower($sku)])) {
-                throw new Refused('invalid', $position);
+                throw new Refused('invalid', $position, $sku === '' ? 'incomplete' : 'same SKU twice');
             }
             $seen[mb_strtolower($sku)] = true;
         }

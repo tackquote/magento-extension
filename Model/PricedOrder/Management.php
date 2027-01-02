@@ -4,9 +4,13 @@
  *
  * ONCE. The reference is claimed in Model\PricedOrder\Ledger before anything is built. A repeat
  * answers the first order. A request that died half way left its cart's id, and the order is
- * looked for by that before anything else is tried. A claim without an order is given up after
- * CLAIM_SECONDS, longer than any web request lives; the request that held it can then no longer
- * place, because it has to name its cart under its own claim first.
+ * looked for by that before anything else is tried. A claim that named no cart is given up after
+ * CLAIM_SECONDS; the request that held it can then no longer place, because it has to name its
+ * cart under its own claim first. A claim that did name its cart is never given up: how long a
+ * request may run is the server's setting, so its order may still be coming. After CLAIM_SECONDS
+ * the answer is `unfinished`, and a person looks in Magento.
+ *
+ * NEVER READ AS PLACED: a repeat tells the order's state now, and that an order is gone.
  *
  * No database transaction is put around the order: Magento opens its own, and observers that run
  * after it may not run inside another one (an index that is rebuilt refuses DDL there).
@@ -35,7 +39,7 @@ use TackQuote\Quotes\Model\QuoteCheckout\QuotedCart;
 
 class Management implements PricedOrderManagementInterface
 {
-    /** How long a claim without an order keeps others out. */
+    /** How long a claim keeps others out, and when one with a cart counts as unfinished. */
     public const CLAIM_SECONDS = 900;
 
     /**
@@ -153,14 +157,14 @@ class Management implements PricedOrderManagementInterface
         try {
             $this->orderCheck->check($order);
         } catch (Refused $e) {
-            return $this->refusal($e->getReason(), $e->getPosition());
+            return $this->refused($e);
         }
 
         $reference = (string) $order->getReference();
         $row = $this->ledger->find($reference);
-        $earlier = $row === null ? null : $this->orderOf($reference, $row);
+        $earlier = $row === null ? null : $this->earlier($reference, $row);
         if ($earlier !== null) {
-            return $this->answer('replayed', $earlier);
+            return $earlier;
         }
         $claim = $this->claim($reference, $row);
 
@@ -168,26 +172,42 @@ class Management implements PricedOrderManagementInterface
     }
 
     /**
-     * The order a reference already became, or null.
+     * What an earlier request for this reference came to, or null when it never got to an order.
      *
      * @param string $reference
      * @param array $row
-     * @return array|null
+     * @return PricedOrderResultInterface|null
      */
-    private function orderOf(string $reference, array $row): ?array
+    private function earlier(string $reference, array $row): ?PricedOrderResultInterface
     {
         if (!empty($row['order_id'])) {
-            return $row;
+            $order = $this->ledger->order((int) $row['order_id']);
+
+            return $order !== null
+                ? $this->answer('replayed', $order)
+                : $this->refusal('order_deleted')->setIncrementId((string) $row['increment_id']);
         }
         if (empty($row['quote_id'])) {
             return null;
         }
         $order = $this->ledger->orderOfCart((int) $row['quote_id']);
-        if ($order !== null) {
-            $this->ledger->complete($reference, $order);
+        if ($order === null) {
+            return $this->refusal($this->isOld($row) ? 'unfinished' : 'busy');
         }
+        $this->ledger->complete($reference, (string) $row['claim'], $order);
 
-        return $order;
+        return $this->answer('replayed', $order);
+    }
+
+    /**
+     * Whether a claim is older than CLAIM_SECONDS.
+     *
+     * @param array $row
+     * @return bool
+     */
+    private function isOld(array $row): bool
+    {
+        return (int) $this->clock->gmtTimestamp() - (int) $row['claimed_at'] >= self::CLAIM_SECONDS;
     }
 
     /**
@@ -204,7 +224,7 @@ class Management implements PricedOrderManagementInterface
         if ($row === null) {
             return $this->ledger->claim($reference, $claim, $now) ? $claim : null;
         }
-        if ($now - (int) $row['claimed_at'] < self::CLAIM_SECONDS) {
+        if (!$this->isOld($row)) {
             return null;
         }
 
@@ -231,13 +251,15 @@ class Management implements PricedOrderManagementInterface
         try {
             $cart = $this->cartMaker->make($order);
             if (!$this->ledger->nameCart($reference, $claim, (int) $cart->getId())) {
+                $this->cartMaker->discard($cart);
+
                 return $this->refusal('busy');
             }
             $this->submit($cart);
         } catch (Refused $e) {
             $this->ledger->release($reference, $claim);
 
-            return $this->refusal($e->getReason(), $e->getPosition());
+            return $this->refused($e);
         } catch (\Exception $e) {
             // Also thrown by an observer after the order was saved: the order decides, below.
             $this->logger->error('TackQuote: placing an accepted quote failed: ' . $e->getMessage());
@@ -249,10 +271,13 @@ class Management implements PricedOrderManagementInterface
         $placed = $cart === null ? null : $this->ledger->orderOfCart((int) $cart->getId());
         if ($placed === null) {
             $this->ledger->release($reference, $claim);
+            if ($cart !== null) {
+                $this->cartMaker->discard($cart);
+            }
 
             return $this->refusal('not_accepted');
         }
-        $this->ledger->complete($reference, $placed);
+        $this->ledger->complete($reference, $claim, $placed);
 
         return $this->answer('placed', $placed);
     }
@@ -286,8 +311,22 @@ class Management implements PricedOrderManagementInterface
         $result->setIncrementId((string) $order['increment_id']);
         $result->setTotal((string) $order['total']);
         $result->setCurrency((string) $order['currency']);
+        $result->setOrderState((string) $order['state']);
 
         return $result;
+    }
+
+    /**
+     * The answer to a refusal, with a line in Magento's log for whoever looks there.
+     *
+     * @param Refused $refused
+     * @return PricedOrderResultInterface
+     */
+    private function refused(Refused $refused): PricedOrderResultInterface
+    {
+        $this->logger->warning('TackQuote: an accepted quote was not placed: ' . $refused->forLog());
+
+        return $this->refusal($refused->getReason(), $refused->getPosition());
     }
 
     /**

@@ -110,10 +110,17 @@ class AgreedShipping extends AbstractCarrier implements CarrierInterface
     /**
      * The methods of this carrier, by code.
      *
+     * None outside an accepted quote, so the lists in the admin that name every method
+     * (Magento\Shipping\Model\Config\Source\Allmethods) leave it out.
+     *
      * @return array
      */
     public function getAllowedMethods()
     {
+        if (!$this->placing->isOn()) {
+            return [];
+        }
+
         return [self::METHOD => $this->getConfigData('name')];
     }
 }

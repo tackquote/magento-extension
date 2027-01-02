@@ -4,12 +4,17 @@
  *
  * Mutation proof (Model/PricedOrder/Management.php):
  *   M1 place(): drop the `$earlier !== null` answer          -> testARepeatAnswersTheFirstOrder
- *   M2 orderOf(): answer null without orderOfCart()          -> testADeadRequestsOrderIsFound
- *   M3 claim(): drop the CLAIM_SECONDS comparison            -> testAnotherRequestIsPlacingIt
+ *   M2 earlier(): answer null without orderOfCart()          -> testADeadRequestsOrderIsFound
+ *   M3 claim(): drop the isOld() check                       -> testAnotherRequestHasTheClaim
  *   M4 placeClaimed(): drop the nameCart() check             -> testALostClaimPlacesNothing
  *   M5 placeClaimed(): drop release() in the Refused catch   -> testARefusalGivesTheClaimBack
  *   M6 placeClaimed(): refuse on any exception without orderOfCart() -> testAnOrderSavedBeforeAnErrorCounts
  *   M7 drop `finally`                                        -> testTheFlagsAreOnOnlyWhilePlacing
+ *   M8 earlier(): answer null when orderOfCart() is null     -> testAClaimWithACartIsNeverTakenOver
+ *   M9 earlier(): answer from the row, not from order()      -> testARepeatOfACanceledOrderSaysSo
+ *   M10 earlier(): answer null when order() is null          -> testADeletedOrderIsNotPlacedAgain
+ *   M11 placeClaimed(): drop discard() after not_accepted    -> testMagentosOwnRefusalGivesTheClaimBack
+ *   M12 refused(): drop the log line                         -> testARefusalIsInMagentosLog
  *
  * @package TackQuote_Quotes
  */
@@ -51,6 +56,7 @@ class ManagementTest extends TestCase
         'increment_id' => '000000055',
         'total' => '25.0000',
         'currency' => 'USD',
+        'state' => 'new',
     ];
 
     /** @var array|null The ledger's row. */
@@ -58,6 +64,12 @@ class ManagementTest extends TestCase
 
     /** @var array|null The order Magento holds for cart 9. */
     private $sales;
+
+    /** @var array|null Order 55 as Magento has it now. */
+    private $now = self::PLACED;
+
+    /** @var string[] */
+    private $log = [];
 
     /** @var string[] What was called on the ledger, in order. */
     private $calls = [];
@@ -110,14 +122,17 @@ class ManagementTest extends TestCase
 
             return $this->holds;
         });
-        $ledger->method('complete')->willReturnCallback(function (string $ref, array $order): void {
-            $this->calls[] = 'complete ' . $order['order_id'];
+        $ledger->method('complete')->willReturnCallback(function (string $ref, string $claim, array $order): void {
+            $this->calls[] = 'complete ' . $claim . ' ' . $order['order_id'];
         });
         $ledger->method('release')->willReturnCallback(function (): void {
             $this->calls[] = 'release';
         });
         $ledger->method('orderOfCart')->willReturnCallback(function (int $cart) {
             return $cart === 9 ? $this->sales : null;
+        });
+        $ledger->method('order')->willReturnCallback(function (int $id) {
+            return $id === 55 ? $this->now : null;
         });
 
         return $ledger;
@@ -140,6 +155,9 @@ class ManagementTest extends TestCase
             }
 
             return $cart;
+        });
+        $maker->method('discard')->willReturnCallback(function (): void {
+            $this->calls[] = 'discard';
         });
         $this->placing = new Placing();
         $this->quotedCart = new QuotedCart(new QuotedLine(new Json()));
@@ -170,6 +188,11 @@ class ManagementTest extends TestCase
             $this->events[] = $name;
         });
 
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->method('warning')->willReturnCallback(function (string $line): void {
+            $this->log[] = $line;
+        });
+
         return new Management(
             $this->createMock(OrderCheck::class),
             $maker,
@@ -181,7 +204,7 @@ class ManagementTest extends TestCase
             $random,
             $clock,
             $events,
-            $this->createMock(LoggerInterface::class)
+            $logger
         );
     }
 
@@ -203,7 +226,8 @@ class ManagementTest extends TestCase
         self::assertSame('25.0000', $result->getTotal());
         self::assertSame('USD', $result->getCurrency());
         // The claim comes before the cart, the cart's id before the order.
-        self::assertSame(['claim', 'nameCart 9', 'complete 55'], $this->calls);
+        self::assertSame(['claim', 'nameCart 9', 'complete mine 55'], $this->calls);
+        self::assertSame('new', $result->getOrderState());
         self::assertSame(['checkout_submit_all_after'], $this->events);
     }
 
@@ -224,7 +248,7 @@ class ManagementTest extends TestCase
         $result = $this->place();
 
         self::assertSame('replayed', $result->getStatus());
-        self::assertSame(['complete 55'], $this->calls);
+        self::assertSame(['complete other 55'], $this->calls, 'under the claim that placed it');
         self::assertSame(0, $this->submitted);
     }
 
@@ -259,6 +283,60 @@ class ManagementTest extends TestCase
 
         self::assertSame('busy', $result->getReason());
         self::assertSame(0, $this->submitted);
+        self::assertSame(['claim', 'nameCart 9', 'discard'], $this->calls);
+    }
+
+    public function testAnotherRequestHasTheClaim(): void
+    {
+        $this->row = ['claim' => 'other', 'claimed_at' => self::NOW - 5, 'quote_id' => null, 'order_id' => null];
+
+        self::assertSame('busy', $this->place()->getReason());
+        self::assertSame([], $this->calls);
+    }
+
+    /**
+     * How long PHP may run is the server's setting: its order may still be coming.
+     */
+    public function testAClaimWithACartIsNeverTakenOver(): void
+    {
+        $this->row = ['claim' => 'other', 'claimed_at' => 1, 'quote_id' => '9', 'order_id' => null];
+        $result = $this->place();
+
+        self::assertSame('refused', $result->getStatus());
+        self::assertSame('unfinished', $result->getReason());
+        self::assertSame(0, $this->submitted);
+        self::assertSame([], $this->calls);
+    }
+
+    public function testARepeatOfACanceledOrderSaysSo(): void
+    {
+        $this->row = self::PLACED + ['claim' => 'other', 'claimed_at' => 1, 'quote_id' => '9'];
+        $this->now = ['state' => 'canceled'] + self::PLACED;
+        $result = $this->place();
+
+        self::assertSame('replayed', $result->getStatus());
+        self::assertSame('canceled', $result->getOrderState());
+        self::assertSame(0, $this->submitted);
+    }
+
+    public function testADeletedOrderIsNotPlacedAgain(): void
+    {
+        $this->row = self::PLACED + ['claim' => 'other', 'claimed_at' => 1, 'quote_id' => '9'];
+        $this->now = null;
+        $result = $this->place();
+
+        self::assertSame('refused', $result->getStatus());
+        self::assertSame('order_deleted', $result->getReason());
+        self::assertSame('000000055', $result->getIncrementId());
+        self::assertSame(0, $this->submitted);
+    }
+
+    public function testARefusalIsInMagentosLog(): void
+    {
+        $this->makeFails = new Refused('invalid', 1, 'same SKU twice');
+        $this->place();
+
+        self::assertSame(['TackQuote: an accepted quote was not placed: invalid (same SKU twice), line 2'], $this->log);
     }
 
     public function testARefusalGivesTheClaimBack(): void
@@ -279,7 +357,7 @@ class ManagementTest extends TestCase
         $result = $this->place();
 
         self::assertSame('not_accepted', $result->getReason(), 'never the text of an exception');
-        self::assertSame(['claim', 'nameCart 9', 'release'], $this->calls);
+        self::assertSame(['claim', 'nameCart 9', 'release', 'discard'], $this->calls);
     }
 
     public function testAnOrderSavedBeforeAnErrorCounts(): void
@@ -288,7 +366,7 @@ class ManagementTest extends TestCase
         $this->submitFails = new \RuntimeException('an observer failed');
 
         self::assertSame('placed', $this->place()->getStatus());
-        self::assertSame(['claim', 'nameCart 9', 'complete 55'], $this->calls);
+        self::assertSame(['claim', 'nameCart 9', 'complete mine 55'], $this->calls);
     }
 
     public function testTheFlagsAreOnOnlyWhilePlacing(): void

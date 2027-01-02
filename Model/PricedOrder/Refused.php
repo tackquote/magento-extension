@@ -22,14 +22,33 @@ class Refused extends \DomainException
     private $position;
 
     /**
+     * @var string
+     */
+    private $field;
+
+    /**
      * @param string $reason
      * @param int|null $position
+     * @param string $field What was wrong, for the log.
      */
-    public function __construct(string $reason, ?int $position = null)
+    public function __construct(string $reason, ?int $position = null, string $field = '')
     {
         parent::__construct($reason);
         $this->reason = $reason;
         $this->position = $position;
+        $this->field = $field;
+    }
+
+    /**
+     * One line for Magento's log: never a value of the quote, which can be a person's email.
+     *
+     * @return string
+     */
+    public function forLog(): string
+    {
+        return $this->reason
+            . ($this->field === '' ? '' : ' (' . $this->field . ')')
+            . ($this->position === null ? '' : ', line ' . ($this->position + 1));
     }
 
     /**

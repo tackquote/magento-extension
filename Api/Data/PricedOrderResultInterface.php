@@ -122,4 +122,19 @@ interface PricedOrderResultInterface
      * @return $this
      */
     public function setCurrency($currency);
+
+    /**
+     * Magento's state of the order now, such as new or canceled
+     *
+     * @return string|null
+     */
+    public function getOrderState();
+
+    /**
+     * Set what getOrderState() answers.
+     *
+     * @param string|null $orderState
+     * @return $this
+     */
+    public function setOrderState($orderState);
 }

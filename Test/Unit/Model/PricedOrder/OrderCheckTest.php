@@ -58,30 +58,31 @@ class OrderCheckTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: array<string, mixed>}>
+     * @return array<string, array{0: array<string, mixed>, 1: string}>
      */
     public static function broken(): array
     {
         return [
-            'reference' => [['reference' => 'Q-000123']],
-            'currency' => [['currency' => 'dollars']],
-            'email' => [['email' => 'nobody']],
-            'total' => [['total' => '-1']],
-            'no lines' => [['lines' => []]],
-            'lines missing' => [['lines' => null]],
+            'reference' => [['reference' => 'Q-000123'], 'reference'],
+            'currency' => [['currency' => 'dollars'], 'currency'],
+            'email' => [['email' => 'nobody'], 'email'],
+            'total' => [['total' => '-1'], 'total'],
+            'no lines' => [['lines' => []], 'lines'],
+            'lines missing' => [['lines' => null], 'lines'],
         ];
     }
 
     /**
      * @dataProvider broken
      */
-    public function testAnythingElseIsRefused(array $over): void
+    public function testAnythingElseIsRefused(array $over, string $what): void
     {
         $refused = $this->refusal($this->order($over));
 
         self::assertNotNull($refused);
         self::assertSame('invalid', $refused->getReason());
         self::assertNull($refused->getPosition());
+        self::assertSame('invalid (' . $what . ')', $refused->forLog());
     }
 
     /**

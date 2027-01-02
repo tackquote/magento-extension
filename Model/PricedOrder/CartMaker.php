@@ -29,6 +29,7 @@ use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\Quote\Item;
 use Magento\Quote\Model\QuoteFactory;
 use Magento\Store\Model\StoreManagerInterface;
+use Psr\Log\LoggerInterface;
 use TackQuote\Quotes\Api\Data\PricedOrderInterface;
 use TackQuote\Quotes\Api\Data\PricedOrderLineInterface;
 use TackQuote\Quotes\Model\Carrier\AgreedShipping;
@@ -77,12 +78,18 @@ class CartMaker
     private $addressFiller;
 
     /**
+     * @var LoggerInterface
+     */
+    private $logger;
+
+    /**
      * @param ProductRepositoryInterface $productRepository
      * @param CartRepositoryInterface $cartRepository
      * @param QuoteFactory $cartFactory
      * @param StoreManagerInterface $storeManager
      * @param Config $config
      * @param AddressFiller $addressFiller
+     * @param LoggerInterface $logger
      */
     public function __construct(
         ProductRepositoryInterface $productRepository,
@@ -90,7 +97,8 @@ class CartMaker
         QuoteFactory $cartFactory,
         StoreManagerInterface $storeManager,
         Config $config,
-        AddressFiller $addressFiller
+        AddressFiller $addressFiller,
+        LoggerInterface $logger
     ) {
         $this->productRepository = $productRepository;
         $this->cartRepository = $cartRepository;
@@ -98,6 +106,7 @@ class CartMaker
         $this->storeManager = $storeManager;
         $this->config = $config;
         $this->addressFiller = $addressFiller;
+        $this->logger = $logger;
     }
 
     /**
@@ -116,7 +125,7 @@ class CartMaker
     }
 
     /**
-     * Build, price, add up and save the cart.
+     * Build, price, add up and save the cart. A cart that is refused is deleted again.
      *
      * @param PricedOrderInterface $order Checked by OrderCheck.
      * @return Quote
@@ -158,6 +167,45 @@ class CartMaker
             $items[$position] = $this->add($cart, $products[$position], $line, $position);
         }
         $this->addressFiller->fill($cart, $order);
+        try {
+            $this->finish($cart, $items, $order);
+        } catch (\Exception $e) {
+            $this->discard($cart);
+            throw $e;
+        }
+
+        return $cart;
+    }
+
+    /**
+     * Delete a cart that no order is placed from. Nobody can see it, so a failure is only logged.
+     *
+     * @param Quote $cart
+     * @return void
+     */
+    public function discard(Quote $cart): void
+    {
+        if (!$cart->getId()) {
+            return;
+        }
+        try {
+            $this->cartRepository->delete($cart);
+        } catch (\Exception $e) {
+            $this->logger->warning('TackQuote: a refused cart was not deleted: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Save, add up, compare with what the buyer accepted and choose the payment method.
+     *
+     * @param Quote $cart
+     * @param Item[] $items By line position.
+     * @param PricedOrderInterface $order
+     * @return void
+     * @throws Refused
+     */
+    private function finish(Quote $cart, array $items, PricedOrderInterface $order): void
+    {
         // Saved once before adding up: the totals tell lines apart by their id.
         $this->cartRepository->save($cart);
 
@@ -176,8 +224,6 @@ class CartMaker
         $this->cartRepository->save($cart);
         // Again after the save: this is what becomes the order.
         $this->compare($cart, $items, $order);
-
-        return $cart;
     }
 
     /**

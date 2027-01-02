@@ -4,9 +4,11 @@
  *
  * Mutation proof (Model/PricedOrder/Ledger.php):
  *   L1 claim(): insert without INSERT_IGNORE       -> testOnlyTheFirstClaims
- *   L2 takeOver(): drop `claim = ?`                -> testATakeoverNamesTheClaimItReplaces
+ *   L2 takeOver(): drop `claim = ?` or `quote_id IS NULL` -> testATakeoverNamesTheClaimItReplaces
  *   L3 nameCart(): drop `claim = ?`                -> testOnlyTheHolderNamesItsCart
  *   L4 release(): drop `order_id IS NULL`          -> testAnOrderIsNeverForgotten
+ *   L5 complete(): drop `claim = ?`                -> testOnlyTheHolderKeepsItsOrder
+ *   L6 orderBy(): drop the state column            -> testAnOrderIsReadAsItIsNow
  *
  * @package TackQuote_Quotes
  */
@@ -17,6 +19,7 @@ namespace TackQuote\Quotes\Test\Unit\Model\PricedOrder;
 
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
+use Magento\Framework\DB\Select;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Model\PricedOrder\Ledger;
@@ -67,8 +70,8 @@ class LedgerTest extends TestCase
             ->method('update')
             ->with(
                 'pre_tackquote_priced_order',
-                ['claim' => 'mine', 'claimed_at' => 7, 'quote_id' => null],
-                ['reference = ?' => 'ref', 'claim = ?' => 'old', 'order_id IS NULL']
+                ['claim' => 'mine', 'claimed_at' => 7],
+                ['reference = ?' => 'ref', 'claim = ?' => 'old', 'quote_id IS NULL', 'order_id IS NULL']
             )
             ->willReturn(0);
 
@@ -87,6 +90,48 @@ class LedgerTest extends TestCase
             ->willReturn(1);
 
         self::assertTrue($this->ledger()->nameCart('ref', 'mine', 9));
+    }
+
+    public function testOnlyTheHolderKeepsItsOrder(): void
+    {
+        $this->connection->expects(self::once())
+            ->method('update')
+            ->with(
+                'pre_tackquote_priced_order',
+                ['order_id' => 55, 'increment_id' => '000000055', 'total' => '25.0000', 'currency' => 'USD'],
+                ['reference = ?' => 'ref', 'claim = ?' => 'mine']
+            );
+
+        $this->ledger()->complete('ref', 'mine', [
+            'order_id' => '55',
+            'increment_id' => '000000055',
+            'total' => '25.0000',
+            'currency' => 'USD',
+        ]);
+    }
+
+    public function testAnOrderIsReadAsItIsNow(): void
+    {
+        $asked = [];
+        $select = $this->createMock(Select::class);
+        $select->method('from')->willReturnCallback(function ($table, $columns) use ($select, &$asked) {
+            $asked = [$table, $columns['state'] ?? null];
+
+            return $select;
+        });
+        $select->method('where')->willReturnCallback(function ($condition, $id) use ($select, &$asked) {
+            array_push($asked, $condition, $id);
+
+            return $select;
+        });
+        $select->method('limit')->willReturnSelf();
+        $this->connection->method('select')->willReturn($select);
+        $this->connection->method('fetchRow')->willReturnOnConsecutiveCalls(['order_id' => '55'], false);
+
+        self::assertSame(['order_id' => '55'], $this->ledger()->order(55));
+        self::assertSame(['pre_sales_order', 'state', 'entity_id = ?', 55], $asked);
+        self::assertNull($this->ledger()->orderOfCart(9), 'deleted');
+        self::assertSame(['pre_sales_order', 'state', 'quote_id = ?', 9], $asked);
     }
 
     public function testAnOrderIsNeverForgotten(): void

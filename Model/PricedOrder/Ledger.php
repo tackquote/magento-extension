@@ -7,6 +7,15 @@
  * placed, so when a request dies half way the next one can look for the order made from that
  * cart (`sales_order.quote_id`) instead of placing a second one.
  *
+ * NOT IN `sales_order.ext_order_id`: that column is for the number an ERP gives the order. Magento
+ * shows it in the title of the order page (Magento\Sales\Block\Adminhtml\Order\View, 2.4.8), and
+ * an ERP export may skip an order that already has one.
+ *
+ * THE TABLE OUTLIVES THE MODULE. Magento drops a table that no enabled module declares when a
+ * module's etc/db_schema_whitelist.json names it, a disabled module's included
+ * (Magento\Framework\Setup\Declaration\Schema\Diff\Diff, 2.4.8). So there is no such file here: a
+ * module switched off and on again must still know which quotes it placed.
+ *
  * @package TackQuote_Quotes
  */
 
@@ -71,7 +80,9 @@ class Ledger
     }
 
     /**
-     * Take over a claim whose request died. False when somebody else did, or it came to an order.
+     * Take over a claim whose request died before it named a cart.
+     *
+     * False when it did not die, or when somebody else was first.
      *
      * @param string $reference
      * @param string $claim
@@ -83,8 +94,8 @@ class Ledger
     {
         return (int) $this->resource->getConnection()->update(
             $this->table(),
-            ['claim' => $claim, 'claimed_at' => $now, 'quote_id' => null],
-            ['reference = ?' => $reference, 'claim = ?' => $old, 'order_id IS NULL']
+            ['claim' => $claim, 'claimed_at' => $now],
+            ['reference = ?' => $reference, 'claim = ?' => $old, 'quote_id IS NULL', 'order_id IS NULL']
         ) === 1;
     }
 
@@ -106,13 +117,14 @@ class Ledger
     }
 
     /**
-     * Keep the order the reference became.
+     * Keep the order the reference became, under the claim that placed it.
      *
      * @param string $reference
+     * @param string $claim
      * @param array $order A row of orderOfCart().
      * @return void
      */
-    public function complete(string $reference, array $order): void
+    public function complete(string $reference, string $claim, array $order): void
     {
         $this->resource->getConnection()->update(
             $this->table(),
@@ -122,7 +134,7 @@ class Ledger
                 'total' => (string) $order['total'],
                 'currency' => (string) $order['currency'],
             ],
-            ['reference = ?' => $reference]
+            ['reference = ?' => $reference, 'claim = ?' => $claim]
         );
     }
 
@@ -145,9 +157,32 @@ class Ledger
      * The order made from a cart, or null.
      *
      * @param int $cartId
-     * @return array{order_id: string, increment_id: string, total: string, currency: string}|null
+     * @return array|null See orderBy().
      */
     public function orderOfCart(int $cartId): ?array
+    {
+        return $this->orderBy('quote_id = ?', $cartId);
+    }
+
+    /**
+     * An order as it is now, or null when it has been deleted.
+     *
+     * @param int $orderId
+     * @return array|null See orderBy().
+     */
+    public function order(int $orderId): ?array
+    {
+        return $this->orderBy('entity_id = ?', $orderId);
+    }
+
+    /**
+     * One order of Magento's own table, or null.
+     *
+     * @param string $condition
+     * @param int $id
+     * @return array{order_id: string, increment_id: string, total: string, currency: string, state: string}|null
+     */
+    private function orderBy(string $condition, int $id): ?array
     {
         $connection = $this->resource->getConnection(self::SALES);
         $select = $connection->select()
@@ -158,9 +193,10 @@ class Ledger
                     'increment_id' => 'increment_id',
                     'total' => 'grand_total',
                     'currency' => 'order_currency_code',
+                    'state' => 'state',
                 ]
             )
-            ->where('quote_id = ?', $cartId)
+            ->where($condition, $id)
             ->limit(1);
         $row = $connection->fetchRow($select);
 

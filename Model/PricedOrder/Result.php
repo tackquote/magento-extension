@@ -125,4 +125,20 @@ class Result extends AbstractSimpleObject implements PricedOrderResultInterface
     {
         return $this->setData('currency', $currency);
     }
+
+    /**
+     * @inheritdoc
+     */
+    public function getOrderState()
+    {
+        return $this->_get('order_state');
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function setOrderState($orderState)
+    {
+        return $this->setData('order_state', $orderState);
+    }
 }

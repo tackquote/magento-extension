@@ -1308,26 +1308,40 @@ is built through Magento's own REST cart, which takes no price, and gets the sto
 
 - **Permission.** Both need the ACL resource `TackQuote_Quotes::priced_orders`, "Place orders at
   agreed quote prices". An integration made before this version does not have it: open
-  System > Integrations, edit the TackQuote integration, tick it under API, save, and authorize the
-  integration again. Until then orders are placed as before and TackQuote tells the seller.
+  System > Integrations, edit the TackQuote integration, tick it under API, and save. Saving applies
+  the permission at once. Do not authorize the integration again for this: that makes new access
+  details, and the ones in TackQuote stop working. An integration whose Resource Access is "All" has
+  the permission already. Until then orders are placed as before and TackQuote tells the seller.
 - **Price.** Each line gets its accepted price as Magento's custom price, and the store's cart price
   rules do not touch it (`no_discount`). Stock and quantity rules still apply.
 - **Checked before it is placed.** Every line, the tax and the whole total are compared with what the
   buyer accepted. A difference is a refusal that names the line; no order is placed.
 - **Once.** The request carries a reference. `tackquote_priced_order` keeps which order it became, so
-  a repeat answers that order and never places a second one.
+  a repeat answers that order, with the state it has now, and never places a second one. If a request
+  stops while the order is being placed, a repeat looks for the order by its cart. When there is none
+  it answers `busy`, and after 15 minutes `unfinished`: look in Sales > Orders. It is not placed again.
+- **The table stays.** Disabling or removing the module does not delete `tackquote_priced_order`, so a
+  module switched on again still knows what it placed. To delete it after you remove the module for
+  good: `DROP TABLE tackquote_priced_order;` (with your table prefix, if the store has one).
+- **Refused carts are deleted.** A cart built for an order that is then refused is removed again.
 - **Quotes it does not take.** A quote with its own discount, charges, shipping or tax is not sent
-  here, and a store that enters catalog prices including tax answers `unsupported`.
+  here, and a store that enters catalog prices including tax answers `unsupported`. Those orders are
+  built through Magento's REST cart: the store's catalog prices, its own tax, and one of its own
+  delivery methods. The quote's discount and charges are not on them, and TackQuote tells the seller.
 - **Delivery and payment.** The order has the delivery line "As agreed on the quote" at 0 and the
   payment method Check / Money Order, which must be switched on. The delivery line is the carrier
-  `tackquote`; it answers only while such an order is being placed, so a shopper never sees it.
+  `tackquote`; it answers only while such an order is being placed, so a shopper is never offered it
+  and the admin's lists of delivery methods leave it out. Its code is in the list of active carriers
+  that Magento puts in the checkout page's source.
 - **Address.** The quote's address. A part the quote does not have is written as "N/A"; with no
   address at all, the country, region and postcode are the store's shipping origin.
 
 Reasons the POST answers with: `invalid`, `tax_included`, `currency`, `unknown_product`,
 `choose_option`, `custom_options`, `not_orderable`, `address`, `shipping`, `line_total`, `store_tax`,
-`total`, `payment`, `not_accepted` and `busy` (another request holds the reference, for at most
-15 minutes). The detail of `not_accepted` is in Magento's log and never in the answer.
+`total`, `payment`, `not_accepted`, `busy` (another request holds the reference), `unfinished` (one
+stopped after it named its cart) and `order_deleted` (the order it became is gone). Each refusal is a
+line in Magento's log, with what was wrong for `invalid`; the detail of `not_accepted` is there too and
+never in the answer.
 
 ## Shopper errors, revoked keys and lifecycle notices (1.7.0)
 
@@ -1916,9 +1930,10 @@ magento-extension/                              (repository root)
 - **Orders at the agreed prices.** An accepted quote that TackQuote turns into an order here has the
   prices the buyer accepted, line by line, and is placed once. It needs a new permission: open
   System > Integrations, edit the TackQuote integration, tick "Place orders at agreed quote prices"
-  under API, save, and authorize it again. Until then orders are placed as before. See "Accepted
-  quotes placed as orders by TackQuote".
-- New table `tackquote_priced_order`: run `bin/magento setup:upgrade`, as for every release.
+  under API, and save. Do not authorize it again. Until then orders are placed as before. See
+  "Accepted quotes placed as orders by TackQuote".
+- New table `tackquote_priced_order`: run `bin/magento setup:upgrade`, as for every release. It stays
+  when the module is disabled or removed.
 
 ### 1.9.0 (2027-01-01)
 

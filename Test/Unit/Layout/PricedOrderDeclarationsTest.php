@@ -6,7 +6,8 @@
  *   W1 a route of etc/webapi.xml with <resource ref="anonymous"/>  -> testBothRoutesNeedThePermission
  *   W2 the primary key gone from etc/db_schema.xml                 -> testAReferenceIsUnique
  *   W3 the carrier code changed in etc/config.xml                  -> testTheCarrierIsTheOneTheCartNames
- *   W4 a column missing from etc/db_schema_whitelist.json          -> testTheWhitelistNamesEveryColumn
+ *   W4 the table in etc/db_schema_whitelist.json                   -> testTheTableSurvivesADisabledModule
+ *   W5 a module of etc/webapi.xml missing from composer.json       -> testWhatItUsesIsRequired
  *
  * @package TackQuote_Quotes
  */
@@ -15,6 +16,11 @@ declare(strict_types=1);
 
 namespace TackQuote\Quotes\Test\Unit\Layout;
 
+use Magento\Framework\Component\ComponentRegistrar;
+use Magento\Framework\Setup\Declaration\Schema\Diff\Diff;
+use Magento\Framework\Setup\Declaration\Schema\Dto\Table;
+use Magento\Framework\Setup\Declaration\Schema\ElementHistory;
+use Magento\Framework\Setup\Declaration\Schema\ElementHistoryFactory;
 use PHPUnit\Framework\TestCase;
 use TackQuote\Quotes\Api\PricedOrderManagementInterface;
 use TackQuote\Quotes\Model\Carrier\AgreedShipping;
@@ -74,17 +80,38 @@ class PricedOrderDeclarationsTest extends TestCase
         self::assertSame('reference', (string) $key[0]['name']);
     }
 
-    public function testTheWhitelistNamesEveryColumn(): void
+    /**
+     * Magento's own Diff, with this module's files as it finds them for a disabled module too.
+     */
+    public function testTheTableSurvivesADisabledModule(): void
     {
-        $columns = [];
-        foreach ($this->xml('etc/db_schema.xml')->table->column as $column) {
-            $columns[(string) $column['name']] = true;
-        }
-        $json = (string) file_get_contents(self::ROOT . '/etc/db_schema_whitelist.json');
-        $whitelist = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+        $modules = $this->createMock(ComponentRegistrar::class);
+        $modules->method('getPaths')->willReturn([self::ROOT]);
+        $histories = $this->getMockBuilder(ElementHistoryFactory::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['create'])
+            ->getMock();
+        $histories->method('create')->willReturnCallback(function (): ElementHistory {
+            return $this->createMock(ElementHistory::class);
+        });
+        $table = $this->createMock(Table::class);
+        $table->method('getName')->willReturn('tackquote_priced_order');
+        $table->method('getNameWithoutPrefix')->willReturn('tackquote_priced_order');
+        $diff = new Diff($modules, $histories, ['tackquote_priced_order' => 0], ['drop_table' => 'drop_table']);
 
-        self::assertSame($columns, $whitelist['tackquote_priced_order']['column']);
-        self::assertSame(['PRIMARY' => true], $whitelist['tackquote_priced_order']['constraint']);
+        $diff->register($table, 'drop_table', $table);
+        self::assertEmpty($diff->getAll(), 'switching the module off must not forget the orders');
+        $diff->register($table, 'create_table');
+        self::assertNotEmpty($diff->getAll(), 'it is still created');
+    }
+
+    public function testWhatItUsesIsRequired(): void
+    {
+        $json = (string) file_get_contents(self::ROOT . '/composer.json');
+        $required = json_decode($json, true, 16, JSON_THROW_ON_ERROR)['require'];
+
+        self::assertArrayHasKey('magento/module-webapi', $required);
+        self::assertArrayHasKey('magento/module-directory', $required);
     }
 
     public function testTheCarrierIsTheOneTheCartNames(): void

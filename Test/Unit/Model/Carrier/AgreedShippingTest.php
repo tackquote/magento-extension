@@ -3,7 +3,8 @@
  * The free delivery line exists only while TackQuote places an accepted quote.
  *
  * Mutation proof (Model/Carrier/AgreedShipping.php):
- *   S1 collectRates(): drop the isOn() check    -> testAShopperIsNeverOfferedIt
+ *   S1 collectRates(): drop the isOn() check         -> testAShopperIsNeverOfferedIt
+ *   S2 getAllowedMethods(): drop the isOn() check    -> testTheAdminListsLeaveItOut
  *
  * @package TackQuote_Quotes
  */
@@ -76,6 +77,16 @@ class AgreedShippingTest extends TestCase
     {
         self::assertFalse($this->carrier(new Placing())->collectRates($this->createMock(RateRequest::class)));
         self::assertSame([], $this->offered);
+    }
+
+    public function testTheAdminListsLeaveItOut(): void
+    {
+        $placing = new Placing();
+        $carrier = $this->carrier($placing);
+
+        self::assertSame([], $carrier->getAllowedMethods());
+        $placing->start();
+        self::assertSame(['agreed'], array_keys($carrier->getAllowedMethods()));
     }
 
     public function testAnAcceptedQuoteIsDeliveredAtNoCharge(): void

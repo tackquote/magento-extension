@@ -8,7 +8,9 @@
  * runs it. README tells merchants to press Disconnect first in that case.
  *
  * Sent only when TackQuote's ping lists `lifecycle`, 3 s, and never throws: removing the
- * module must not wait on or fail because of TackQuote. Nothing is deleted here.
+ * module must not wait on or fail because of TackQuote. Nothing is deleted here: the table
+ * `tackquote_priced_order` stays too, because a module installed again must still know which
+ * accepted quotes it has placed (Model\PricedOrder\Ledger). README says how to delete it.
  *
  * @package TackQuote_Quotes
  */

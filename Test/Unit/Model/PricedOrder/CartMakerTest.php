@@ -13,7 +13,8 @@
  *   K8 add(): drop the quantity comparison               -> testAQuantityMagentoChangesIsRefused
  *   K9 product(): drop `required_options`                -> testAProductThatNeedsAChoiceIsRefused
  *   K10 make(): drop setIsActive(false)                  -> testTheCartIsNobodysShoppingCart
- *   K11 make(): drop the last compare()                  -> testATotalChangedByTheSaveIsRefused
+ *   K11 finish(): drop the last compare()                -> testATotalChangedByTheSaveIsRefused
+ *   K12 make(): drop discard() in the catch              -> testARefusedCartIsDeleted
  *
  * @package TackQuote_Quotes
  */
@@ -35,6 +36,7 @@ use Magento\Quote\Model\QuoteFactory;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use TackQuote\Quotes\Model\Config;
 use TackQuote\Quotes\Model\PricedOrder\AddressFiller;
 use TackQuote\Quotes\Model\PricedOrder\CartMaker;
@@ -88,6 +90,12 @@ class CartMakerTest extends TestCase
 
     /** @var int */
     private $saves = 0;
+
+    /** @var int */
+    private $deleted = 0;
+
+    /** @var bool */
+    private $deleteFails = false;
 
     /** @var Quote|null */
     private $cart;
@@ -144,6 +152,7 @@ class CartMakerTest extends TestCase
                 'getBillingAddress',
                 'getShippingAddress',
                 'getPayment',
+                'getId',
                 'isVirtual',
                 'setStoreId',
                 'setIsActive',
@@ -151,6 +160,9 @@ class CartMakerTest extends TestCase
                 'setCheckoutMethod',
             ])
             ->getMock();
+        $cart->method('getId')->willReturnCallback(function () {
+            return $this->saves > 0 ? 9 : null;
+        });
         $cart->method('setIsActive')->willReturnCallback(function ($active) use ($cart) {
             return $cart->setData('is_active', $active);
         });
@@ -202,6 +214,12 @@ class CartMakerTest extends TestCase
                 $cart->setData('grand_total', $cart->getData('grand_total') + $this->feeOnSave);
             }
         });
+        $carts->method('delete')->willReturnCallback(function (): void {
+            $this->deleted++;
+            if ($this->deleteFails) {
+                throw new \RuntimeException('locked');
+            }
+        });
         $factory = $this->getMockBuilder(QuoteFactory::class)
             ->disableOriginalConstructor()
             ->onlyMethods(['create'])
@@ -228,7 +246,8 @@ class CartMakerTest extends TestCase
             $factory,
             $stores,
             $config,
-            $this->createMock(AddressFiller::class)
+            $this->createMock(AddressFiller::class),
+            $this->createMock(LoggerInterface::class)
         );
     }
 
@@ -302,6 +321,18 @@ class CartMakerTest extends TestCase
         $this->feeOnSave = 1.0;
 
         self::assertSame(['total', null], $this->refusal());
+    }
+
+    public function testARefusedCartIsDeleted(): void
+    {
+        $this->maker()->make($this->order());
+        self::assertSame(0, $this->deleted);
+
+        $this->items = [];
+        $this->fee = 1.0;
+        $this->deleteFails = true;
+        self::assertSame(['total', null], $this->refusal(), 'the refusal, not the failed delete');
+        self::assertSame(1, $this->deleted);
     }
 
     public function testAnotherCurrencyIsRefused(): void
