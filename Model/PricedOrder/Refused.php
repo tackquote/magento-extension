@@ -52,6 +52,16 @@ class Refused extends \DomainException
     }
 
     /**
+     * The part of the order that was wrong: a name of a field, never a value.
+     *
+     * @return string
+     */
+    public function getField(): string
+    {
+        return $this->field;
+    }
+
+    /**
      * The code TackQuote turns into a sentence.
      *
      * @return string

@@ -1336,14 +1336,21 @@ is built through Magento's own REST cart, which takes no price, and gets the sto
   credit memo emails show "As agreed on the quote" as the payment method of such an order; the
   order pages and the PDFs show Check / Money Order. The carrier's code is in the list of active carriers
   that Magento puts in the checkout page's source.
-- **Address.** The quote's address. A part the quote does not have is written as "N/A"; with no
-  address at all, the country, region and postcode are the store's shipping origin.
+- **Address.** The quote's address. A part the quote does not have is written as "Not provided", a
+  missing phone number as "-"; with no address at all, the country, region and postcode are the
+  store's shipping origin. Magento takes only some characters in a billing address (a city has no
+  dot, comma or digit, a phone number no letter or dot and at most 20 characters) and refuses the
+  order otherwise. The module asks Magento first and leaves out what it does not take: "St. Louis"
+  becomes "St Louis", and a phone number becomes its digits, without an extension. The order then
+  has a comment, for you only, with the values as quoted. The shipping address stays as quoted.
+  When nothing usable is left, no order is placed: the reason is `address`, and `field` names the
+  part, such as `city` or `telephone`.
 
 Reasons the POST answers with: `invalid`, `tax_included`, `currency`, `unknown_product`,
 `choose_option`, `custom_options`, `not_orderable`, `address`, `shipping`, `line_total`, `store_tax`,
 `total`, `payment`, `not_accepted`, `busy` (another request holds the reference), `unfinished` (one
 stopped after it named its cart) and `order_deleted` (the order it became is gone). Each refusal is a
-line in Magento's log, with what was wrong for `invalid`; the detail of `not_accepted` is there too and
+line in Magento's log, with what was wrong for `invalid` and `address` (never the value); the detail of `not_accepted` is there too and
 never in the answer.
 
 ## Shopper errors, revoked keys and lifecycle notices (1.7.0)
@@ -1941,7 +1948,12 @@ magento-extension/                              (repository root)
 - **The chosen options are in the name of the quote line**, such as "Stellar Jacket (Size: M, Color:
   Blue)", also for a quote from the size and color grid or from the cart. Before, they were in the
   note, and only for the product page.
-- The steps above the quote form fit on a phone.
+- **An address Magento does not take as written no longer stops the order.** "St. Louis" or a phone
+  number with dots is placed without the characters Magento refuses, and a comment on the order, for
+  the merchant only, has them as quoted.
+- "Request a quote for your cart" shows the size and color behind each product's name in the quote
+  list, as the grid does.
+- The steps above the quote form fit in its window on a phone: the words are under the numbers.
 - The quote list button no longer covers the grid's message or its buttons, and long option
   names wrap instead of being cut, on a phone too. On a gray page the grid's small text can be read,
   and its message no longer touches the buttons.

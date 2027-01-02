@@ -339,6 +339,22 @@ class ManagementTest extends TestCase
         self::assertSame(['TackQuote: an accepted quote was not placed: invalid (same SKU twice), line 2'], $this->log);
     }
 
+    public function testTheAnswerNamesThePartOfTheAddress(): void
+    {
+        $this->makeFails = new Refused('address', null, 'city');
+        $result = $this->place();
+
+        self::assertSame('address', $result->getReason());
+        self::assertSame('city', $result->getField());
+    }
+
+    public function testOnlyAnAddressHasAPart(): void
+    {
+        $this->makeFails = new Refused('invalid', 1, 'same SKU twice');
+
+        self::assertNull($this->place()->getField());
+    }
+
     public function testARefusalGivesTheClaimBack(): void
     {
         $this->makeFails = new Refused('line_total', 2);

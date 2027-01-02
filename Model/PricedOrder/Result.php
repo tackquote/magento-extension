@@ -49,6 +49,22 @@ class Result extends AbstractSimpleObject implements PricedOrderResultInterface
     /**
      * @inheritdoc
      */
+    public function getField()
+    {
+        return $this->_get('field');
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function setField($field)
+    {
+        return $this->setData('field', $field);
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function getLine()
     {
         return $this->_get('line');

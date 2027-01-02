@@ -326,7 +326,12 @@ class Management implements PricedOrderManagementInterface
     {
         $this->logger->warning('TackQuote: an accepted quote was not placed: ' . $refused->forLog());
 
-        return $this->refusal($refused->getReason(), $refused->getPosition());
+        $result = $this->refusal($refused->getReason(), $refused->getPosition());
+        if ($refused->getReason() === 'address' && $refused->getField() !== '') {
+            $result->setField($refused->getField());
+        }
+
+        return $result;
     }
 
     /**

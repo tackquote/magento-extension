@@ -41,6 +41,18 @@ test('a configurable item keeps its (child) sku even with options listed', funct
     assert.strictEqual(out.lines[0].sku, 'TEE-S-BLUE');
 });
 
+test('a configurable item is named with what was chosen, as the grid names it', function () {
+    var out = cartSeed([item({product_type: 'configurable', product_name: 'Pant 3/4&quot; &amp; more', options: [
+        {label: 'Size', value: 'XS', option_id: 144, option_value: '166'},
+        {label: 'Color', value: 'Black', option_id: 93, option_value: '49'},
+        {label: 'Engraving', value: 'AB', option_id: 7}
+    ]}), item({product_name: 'A &amp;lt; B'})], 50);
+
+    assert.deepStrictEqual(out.lines.map(function (line) {
+        return line.name;
+    }), ['Pant 3/4" & more (XS / Black)', 'A &lt; B']);
+});
+
 test('bundle and gift card items are skipped and named', function () {
     var out = cartSeed([
         item({product_type: 'bundle', product_sku: 'KIT-a-b', product_name: 'Kit'}),

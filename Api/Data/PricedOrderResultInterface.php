@@ -49,6 +49,21 @@ interface PricedOrderResultInterface
     public function setReason($reason);
 
     /**
+     * The part of the address the reason `address` is about, such as city or telephone, when it is one
+     *
+     * @return string|null
+     */
+    public function getField();
+
+    /**
+     * Set what getField() answers.
+     *
+     * @param string|null $field
+     * @return $this
+     */
+    public function setField($field);
+
+    /**
      * Position of the line the reason is about, from 0
      *
      * @return int|null

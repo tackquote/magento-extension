@@ -792,23 +792,36 @@
 //  Mobile
 //  _____________________________________________
 
-.media-width(@extremum, @break) when (@extremum = 'max') and (@break = @screen__s) {
-    //  Three steps do not fit on one line of a phone: their words wrap beside the number.
+.media-width(@extremum, @break) when (@extremum = 'max') and (@break = @screen__m) {
+    //  Magento's window is 75% of the page with 30px inside: 232px for three steps on a 390px
+    //  phone, and too little for one line up to a tablet. The words go under their number, each
+    //  step has a third, and the lines between them are left out.
+    .tackquote-steps {
+        align-items: flex-start;
+        gap: @indent__xs;
+    }
+
     .tackquote-steps__item {
-        gap: 6px;
-        overflow-wrap: break-word;
+        flex: 1 1 0;
+        flex-direction: column;
+        gap: 4px;
+        hyphens: auto;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        text-align: center;
         white-space: normal;
 
         & + & {
-            flex: 1 1 auto;
+            flex: 1 1 0;
         }
 
         & + &:after {
-            margin: 0 6px 0 8px;
-            min-width: 8px;
+            display: none;
         }
     }
+}
 
+.media-width(@extremum, @break) when (@extremum = 'max') and (@break = @screen__s) {
     .tackquote-form .actions-toolbar {
         margin-left: -@indent__base;
         margin-right: -@indent__base;

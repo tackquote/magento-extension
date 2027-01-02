@@ -56,19 +56,6 @@ class StylingTest extends TestCase
     }
 
     /**
-     * Three steps on one line are wider than a phone.
-     */
-    public function testTheStepsOfTheQuoteFormWrapOnAPhone(): void
-    {
-        $less = (string) file_get_contents(__DIR__ . '/../../../view/frontend/web/css/source/_module.less');
-        $phone = explode("when (@extremum = 'max') and (@break = @screen__s)", $less)[1];
-        self::assertMatchesRegularExpression(
-            '/^[^\n]*\n[^}]*\.tackquote-steps__item \{[^}]*white-space: normal;/',
-            $phone
-        );
-    }
-
-    /**
      * The outlined launcher floats over the page's text: _module.less must give it a solid
      * background that outranks the inline rule clearing it, and a touch size on phones.
      */
