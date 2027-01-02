@@ -54,6 +54,7 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
     ];
 
     private const MAX_NOTE_LENGTH = 2000;
+    private const MAX_LINE_NAME = 500;
     private const MAX_QTY = 1000000;
 
     /** Matches MAX_ITEMS on the Tack side, so a list that submits here is never truncated there. */
@@ -277,19 +278,13 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
         }
 
         // The options of each variant, from the product page, the grid or the cart, go into the
-        // note. Not into the line's name: TackQuote saves that as the variant's catalog name.
-        $optionNotes = [];
+        // line's name, and only there. TackQuote does not change the seller's product for it.
         foreach ($lineItems as $i => $line) {
             $options = (string) ($line['options'] ?? '');
             unset($lineItems[$i]['options']);
             if ($options !== '') {
-                $optionNotes[] = $line['sku'] . ': ' . $options;
+                $lineItems[$i]['name'] = mb_substr($line['name'] . ' (' . $options . ')', 0, self::MAX_LINE_NAME);
             }
-        }
-        if ($optionNotes !== []) {
-            // Cut, when it must be, in the options: never in what the shopper wrote.
-            $room = QuotePayloadBuilder::MAX_NOTE_WITH_TARGETS - mb_strlen($note) - 1;
-            $note = trim(mb_substr(implode("\n", $optionNotes), 0, $room) . "\n" . $note);
         }
 
         $payload = [

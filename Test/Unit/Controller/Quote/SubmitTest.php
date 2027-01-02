@@ -649,9 +649,9 @@ class SubmitTest extends TestCase
         return $sent;
     }
 
-    public function testTheOptionsOfEachVariantGoIntoTheNoteAboveTheShoppersWords(): void
+    public function testTheOptionsOfEachVariantAreInItsNameAndNotInTheNoteToo(): void
     {
-        $words = str_repeat('Options are long. ', 20);
+        $words = '';
         $this->params = ['note' => 'Please call first.'];
         $this->productResolver->method('resolve')->willReturnCallback(function ($sku, $qty) use (&$words) {
             return ['options' => $sku === 'B-2' ? $words : 'Size: M, Color: Blue'] + self::line($sku, $qty);
@@ -660,15 +660,15 @@ class SubmitTest extends TestCase
 
         $sent = $this->captureSentPayload();
 
-        $this->assertSame("A-1: Size: M, Color: Blue\nB-2: " . $words . "\nPlease call first.", $sent['note']);
-        $this->assertSame('Product A-1', $sent['lineItems'][0]['name']);
+        $this->assertSame('Please call first.', $sent['note']);
+        $this->assertSame('Product A-1 (Size: M, Color: Blue)', $sent['lineItems'][0]['name']);
+        $this->assertSame('Product B-2', $sent['lineItems'][1]['name'], 'no options, no brackets');
         $this->assertArrayNotHasKey('options', $sent['lineItems'][0]);
 
-        // The API refuses a note over 10,000 characters: the options are cut, not the words.
-        $words = str_repeat('x', 12000);
+        // The API refuses a name over 500 characters, and the whole request with it.
+        $words = str_repeat('é', 600);
         $sent = $this->captureSentPayload();
-        $this->assertSame(9000, mb_strlen($sent['note']));
-        $this->assertStringEndsWith("x\nPlease call first.", $sent['note']);
+        $this->assertSame(500, mb_strlen($sent['lineItems'][1]['name']));
     }
 
     public function testANegativeTargetPriceIsRejectedBeforeAnyQuoteIsCreated(): void

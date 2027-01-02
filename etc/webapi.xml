@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!--
+  The order of an accepted quote, placed by TackQuote at the accepted prices.
+
+  Both routes need the same ACL resource, which a merchant grants to the TackQuote integration
+  under System > Integrations. Neither is open to a shopper or a guest.
+-->
+<routes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Webapi:etc/webapi.xsd">
+    <route url="/V1/tackquote/priced-orders" method="GET">
+        <service class="TackQuote\Quotes\Api\PricedOrderManagementInterface" method="check"/>
+        <resources>
+            <resource ref="TackQuote_Quotes::priced_orders"/>
+        </resources>
+    </route>
+    <route url="/V1/tackquote/priced-orders" method="POST">
+        <service class="TackQuote\Quotes\Api\PricedOrderManagementInterface" method="place"/>
+        <resources>
+            <resource ref="TackQuote_Quotes::priced_orders"/>
+        </resources>
+    </route>
+</routes>

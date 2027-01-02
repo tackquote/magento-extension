@@ -338,8 +338,7 @@ class ProductQuoteResolverTest extends TestCase
 
     /**
      * THE BUG THIS GUARDS: the grid and the cart name a variant by its own SKU, and the quote
-     * then did not say which options it stands for. The line's own name stays the product's:
-     * TackQuote saves it as the variant's catalog name.
+     * then did not say which options it stands for.
      */
     public function testAVariantNamedByItsOwnSkuTellsItsOptions(): void
     {
