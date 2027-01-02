@@ -118,7 +118,9 @@ above; nothing here adds a second form or a second submit path.
   `view/frontend/layout/checkout_cart_index.xml`, under "Proceed to Checkout") copies the
   SKUs and quantities of the cart into the quote list, in the browser, from the `cart`
   customer-data section the minicart already uses (`view/frontend/web/js/cart-seed.js`), and
-  opens the list. The cart is not changed and the two stay separate afterwards. Bundle and
+  opens the list. The cart is not changed and the two stay separate afterwards. Pressed again,
+  it adds nothing twice: a product whose quantity changed in the cart gets the new quantity, and
+  what the shopper put on the list besides the cart stays. Bundle and
   gift-card items, and items with custom options, are left out and named to the shopper:
   their cart SKU is built from the chosen options, so no product carries it. Not shown while
   quote-only mode applies to the visitor (that mode has its own panel on the cart page).
@@ -1338,7 +1340,8 @@ is built through Magento's own REST cart, which takes no price, and gets the sto
   that Magento puts in the checkout page's source.
 - **Address.** The quote's address. A part the quote does not have is written as "Not provided", a
   missing phone number as "-"; with no address at all, the country, region and postcode are the
-  store's shipping origin. Magento takes only some characters in a billing address (a city has no
+  store's shipping origin. A comment on the order, for you only, names the parts to add, such as
+  "City, Phone". Magento takes only some characters in a billing address (a city has no
   dot, comma or digit, a phone number no letter or dot and at most 20 characters) and refuses the
   order otherwise. The module asks Magento first and leaves out what it does not take: "St. Louis"
   becomes "St Louis", and a phone number becomes its digits, without an extension. The order then
@@ -1355,8 +1358,10 @@ never in the answer.
 
 ## Shopper errors, revoked keys and lifecycle notices (1.7.0)
 
-- **Shopper errors.** A failed quote request shows one fixed translated line. TackQuote's
-  own message is shown only for 400 and 422, where it names the field to fix.
+- **Shopper errors.** A failed quote request shows one fixed translated line, or for 400 and 422
+  the fields to check, by their names on the form (`Model/RefusalText.php`). Only a sentence about
+  the seller's own questions ("Industry is required.") is shown as TackQuote wrote it. The original
+  is in `var/log/system.log`.
 - **Revoked key.** A `401` with `code: api_key_invalid` sets a cached flag (keyed by a
   hash of the key) that hides the Request a Quote and Add to Quote buttons. A successful
   Test connection clears it; a newly saved key starts clean.
@@ -1792,6 +1797,7 @@ magento-extension/                              (repository root)
 ├── Model/Enforce/OrderLimitChecker.php         Min/max per SKU, order total at submit
 ├── Model/RegistrationConfigProvider.php        Fetches + caches the seller's policy
 ├── Model/ProductQuoteResolver.php              Server-side SKU -> priced line item
+├── Model/RefusalText.php                       What a shopper reads when a request is refused
 ├── Model/ProductOptionRequirement.php          "Does this product need a selection first?"
 ├── Model/SubmissionThrottle.php                Per-IP rate limit on the public endpoints
 ├── Model/QuoteRequestConfig.php                Quote page / cart button / target price / attachment settings
@@ -1934,6 +1940,18 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### 1.10.1
+
+- **"Request a quote for your cart" adds nothing twice.** Pressing it again gives the same quote
+  list. A product whose quantity changed in the cart gets the new quantity. Before, every press
+  added the whole cart again.
+- **The order comment names what is missing.** When an accepted quote has no complete address, a
+  comment on the order, for you only, names the parts to add before you ship, such as "City, Phone".
+- **Errors a shopper can read.** When TackQuote refuses a request, the shopper reads your store's own
+  sentence with the name of the field to check. What TackQuote wrote is in `var/log/system.log`.
+- Run `bin/magento setup:upgrade` and `bin/magento setup:static-content:deploy` after updating,
+  as for every release.
 
 ### 1.10.0 (2027-01-02)
 

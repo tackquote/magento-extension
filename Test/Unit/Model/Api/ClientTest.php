@@ -109,6 +109,31 @@ class ClientTest extends TestCase
         $this->curl->method('getBody')->willReturn($body);
     }
 
+    /**
+     * @return array<string, array{0: array, 1: string[]}>
+     */
+    public static function refused(): array
+    {
+        $texts = ['buyerEmail must be an email', 'lineItems.0.name must be shorter than or equal to 500 characters'];
+
+        return [
+            'named' => [['message' => $texts, 'fields' => [['field' => 'phone', 'message' => 'x']]], ['phone']],
+            'an older TackQuote' => [['message' => $texts], ['buyerEmail', 'lineItems.0.name']],
+            'a sentence' => [['message' => 'Industry is required.'], []],
+            'junk' => [['message' => [7], 'fields' => 'x'], ['']],
+        ];
+    }
+
+    /**
+     * @dataProvider refused
+     */
+    public function testARefusalNamesItsFields(array $answer, array $fields): void
+    {
+        $this->respondWith(400, json_encode($answer, JSON_THROW_ON_ERROR));
+
+        self::assertSame($fields, $this->client()->createQuoteRequest([])['fields']);
+    }
+
     // ---------------------------------------------------------------- PII in var/log
 
     public function testAValidationErrorDoesNotWriteTheBuyerDocumentIntoTheLog(): void

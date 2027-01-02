@@ -34,6 +34,7 @@ use TackQuote\Quotes\Model\IdempotencyGuard;
 use TackQuote\Quotes\Model\ProductQuoteResolver;
 use TackQuote\Quotes\Model\QuotePayloadBuilder;
 use TackQuote\Quotes\Model\QuoteRequestConfig;
+use TackQuote\Quotes\Model\RefusalText;
 use TackQuote\Quotes\Model\ServerCapabilities;
 use TackQuote\Quotes\Model\SubmissionThrottle;
 
@@ -137,6 +138,11 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
     private $payloadBuilder;
 
     /**
+     * @var RefusalText
+     */
+    private $refusalText;
+
+    /**
      * @param Context $context
      * @param Config $config
      * @param Client $client
@@ -150,6 +156,7 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
      * @param QuoteRequestConfig $quoteRequestConfig
      * @param ServerCapabilities $capabilities
      * @param QuotePayloadBuilder $payloadBuilder
+     * @param RefusalText $refusalText
      */
     public function __construct(
         Context $context,
@@ -164,7 +171,8 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
         FormKey $formKey,
         QuoteRequestConfig $quoteRequestConfig,
         ServerCapabilities $capabilities,
-        QuotePayloadBuilder $payloadBuilder
+        QuotePayloadBuilder $payloadBuilder,
+        RefusalText $refusalText
     ) {
         parent::__construct($context);
         $this->config = $config;
@@ -179,6 +187,7 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
         $this->quoteRequestConfig = $quoteRequestConfig;
         $this->capabilities = $capabilities;
         $this->payloadBuilder = $payloadBuilder;
+        $this->refusalText = $refusalText;
     }
 
     /**
@@ -373,20 +382,13 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
                 $this->capabilities->forget($storeId);
             }
 
-            // Lane n10 G4: TackQuote's own text only for 400/422, where it names a field the
-            // shopper can fix (for example the seller's registration policy). Every other
-            // failure (no answer, 401, 403, 404, 5xx) is one fixed translated line, so a key,
-            // plan or server message never reaches a shopper.
+            // The shopper reads the store's own words; the original is in the log line above.
             $status = (int) ($response['status'] ?? 0);
-            if (($status === 400 || $status === 422) && (string) ($response['message'] ?? '') !== '') {
-                return $this->fail($result, 422, (string) $response['message']);
-            }
 
             return $this->fail(
                 $result,
-                502,
-                // phpcs:ignore Generic.Files.LineLength -- one translated sentence stays one string
-                (string) __('We could not send your quote request right now. Please try again later or contact the store.')
+                $status === 400 || $status === 422 ? 422 : 502,
+                $this->refusalText->of($response)
             );
         }
 

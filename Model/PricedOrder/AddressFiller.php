@@ -7,7 +7,8 @@
  * "Not provided" and a phone number as "-", which a person sees at once and every validator of
  * 2.4.8 takes ("N/A" is refused as a city and as a name); TackQuote tells its seller to enter the
  * address before anything is shipped. Without any address the country, region and postcode are the store's
- * (Stores > Configuration > Sales > Shipping Settings > Origin), never an invented place.
+ * (Stores > Configuration > Sales > Shipping Settings > Origin), never an invented place. The order
+ * gets a comment that names the missing parts (Observer\AgreedOrderAddressComment).
  *
  * Magento also checks the characters of the billing address, and only when the order is placed
  * (Magento\Quote\Model\CustomerManagement::validateAddresses()). It is asked here already. When it
@@ -36,6 +37,12 @@ class AddressFiller
 {
     /** On the cart: the values as quoted that were changed for Magento, by part. In memory only. */
     public const AS_QUOTED = 'tackquote_address_as_quoted';
+
+    /** On the cart: the parts nobody gave, by address (`billing`, `shipping`). In memory only. */
+    public const MISSING_PARTS = 'tackquote_address_missing_parts';
+
+    /** The parts that get "Not provided" or "-", in the order of an address. */
+    private const PARTS = ['firstname', 'lastname', 'street', 'city', 'postcode', 'telephone'];
 
     private const MISSING = 'Not provided';
 
@@ -91,7 +98,27 @@ class AddressFiller
         if (!$cart->isVirtual()) {
             $this->write($cart->getShippingAddress(), $shipping ?? $billing, $order, $storeId);
         }
+        $missing = array_filter([
+            'billing' => $this->missing($cart->getBillingAddress()),
+            'shipping' => $this->missing($cart->getShippingAddress()),
+        ]);
+        if ($missing !== []) {
+            $cart->setData(self::MISSING_PARTS, $missing);
+        }
         $this->accept($cart);
+    }
+
+    /**
+     * The parts of a written address that nobody gave.
+     *
+     * @param Address $address
+     * @return string[]
+     */
+    private function missing(Address $address): array
+    {
+        return array_values(array_filter(self::PARTS, function (string $part) use ($address): bool {
+            return $this->value($address, $part) === ($part === 'telephone' ? self::NO_PHONE : self::MISSING);
+        }));
     }
 
     /**

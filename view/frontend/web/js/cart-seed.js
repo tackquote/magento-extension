@@ -12,6 +12,10 @@
  * a row added on a product page. Nothing here touches the Magento cart; the list and the cart
  * stay separate.
  *
+ * `cartSeed.into()` puts those lines into the quote list. Each row remembers how many of it came
+ * from the cart (`cartQty`), so pressing the button again adds only what the cart has more, or
+ * takes off what it has less. A product that left the cart stays on the list.
+ *
  * WHAT IS SKIPPED, and named back to the shopper rather than dropped quietly:
  *   - bundle and gift-card items: their cart SKU is assembled from the chosen options
  *     ("SKU-opt1-opt2", Magento\Catalog\Model\Product\Type\AbstractType::getSku()), which no
@@ -88,7 +92,7 @@
      * @param {Number} maxLines Rows the quote list can still take.
      * @return {{lines: Array, skipped: Array}}
      */
-    return function cartSeed(items, maxLines) {
+    function cartSeed(items, maxLines) {
         var lines = [],
             skipped = [],
             limit = typeof maxLines === 'number' && maxLines >= 0 ? maxLines : 50;
@@ -132,5 +136,60 @@
         });
 
         return {lines: lines, skipped: skipped};
+    }
+
+    /**
+     * Bring the quote list up to date with the cart.
+     *
+     * @param {Array} list The quote list; its rows are changed in place.
+     * @param {Array} lines From cartSeed().
+     * @param {Number} maxRows Rows the list can have.
+     * @return {Array} Names of products left out because the list is full.
+     */
+    cartSeed.into = function (list, lines, maxRows) {
+        var left = [],
+            bySku = {};
+
+        // The cart can have one SKU on several lines; the list has one row for it.
+        lines.forEach(function (line) {
+            var key = 'sku ' + line.sku;
+
+            bySku[key] = bySku[key] || {line: line, qty: 0};
+            bySku[key].qty += line.qty;
+        });
+
+        Object.keys(bySku).forEach(function (key) {
+            var line = bySku[key].line,
+                qty = bySku[key].qty,
+                row = list.filter(function (one) {
+                    return one.sku === line.sku && !Object.keys(one.superAttribute || {}).length;
+                })[0];
+
+            if (!row) {
+                if (list.length >= maxRows) {
+                    left.push(line.name);
+
+                    return;
+                }
+                list.push({
+                    sku: line.sku,
+                    name: line.name,
+                    qty: Math.min(qty, MAX_QTY),
+                    superAttribute: {},
+                    cartQty: qty
+                });
+
+                return;
+            }
+            if (row.cartQty !== qty) {
+                // What the shopper put on the list besides the cart stays.
+                row.qty = Math.min(Math.max(0, row.qty - (row.cartQty || 0)) + qty, MAX_QTY);
+                row.cartQty = qty;
+            }
+        });
+
+        return left;
     };
+
+    return cartSeed;
 }));

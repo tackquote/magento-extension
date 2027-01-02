@@ -218,7 +218,7 @@ class Client
      *                               two identical quotes.
      * @return array{ok: bool, id?: string, quoteNumber?: string, portalUrl?: string,
      *               company?: array|null, awaitingApproval?: bool, attachmentCount?: int|null,
-     *               status?: int, message?: string}
+     *               status?: int, message?: string, fields?: string[]}
      */
     public function createQuoteRequest(
         array $payload,
@@ -237,6 +237,7 @@ class Client
                 'ok' => false,
                 'status' => (int) ($result['status'] ?? 0),
                 'message' => $result['message'] ?? 'Could not create the quote. Please try again.',
+                'fields' => $result['fields'] ?? [],
             ];
         }
 
@@ -264,7 +265,7 @@ class Client
      * @param int|null $storeId
      * @param string $idempotencyKey
      * @param int|null $timeoutSeconds Null for the budget the verb gives.
-     * @return array{ok: bool, data?: array, status?: int, message?: string}
+     * @return array{ok: bool, data?: array, status?: int, message?: string, fields?: string[]}
      */
     private function request(
         string $method,
@@ -367,9 +368,41 @@ class Client
                 $this->config->markKeyRevoked($apiKey);
             }
 
-            return ['ok' => false, 'status' => $status, 'code' => $code, 'message' => $message];
+            return [
+                'ok' => false,
+                'status' => $status,
+                'code' => $code,
+                'message' => $message,
+                'fields' => $this->refusedFields($decoded),
+            ];
         }
 
         return ['ok' => true, 'data' => is_array($decoded) ? $decoded : []];
+    }
+
+    /**
+     * The fields an answer refuses, by their path in the request ("buyerEmail", "lineItems.0.name").
+     *
+     * Such an answer has a list for a `message`, written for developers. An older TackQuote sends
+     * only that list, where each text starts with the path.
+     *
+     * @param mixed $decoded
+     * @return string[] Empty when the message is a sentence written for people.
+     */
+    private function refusedFields($decoded): array
+    {
+        $fields = [];
+        $named = is_array($decoded) ? ($decoded['fields'] ?? []) : [];
+        foreach (is_array($named) ? $named : [] as $field) {
+            $fields[] = is_array($field) && is_string($field['field'] ?? null) ? $field['field'] : '';
+        }
+        $texts = is_array($decoded) ? ($decoded['message'] ?? []) : [];
+        if ($fields === [] && is_array($texts)) {
+            foreach ($texts as $text) {
+                $fields[] = is_string($text) ? explode(' ', $text)[0] : '';
+            }
+        }
+
+        return $fields;
     }
 }

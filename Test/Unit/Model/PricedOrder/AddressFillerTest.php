@@ -11,6 +11,8 @@
  *   F6 accept(): keep every change              -> testWhatMagentoDoesNotTakeIsLeftOut (name)
  *   F7 accept(): drop setData(AS_QUOTED)        -> testWhatMagentoDoesNotTakeIsLeftOut
  *   F8 wrong(): answer ''                       -> testAValueThatCannotBeKeptIsARefusalThatNamesThePart
+ *   F11 fill(): drop setData(MISSING_PARTS)     -> testWhatTheQuoteDoesNotHaveIsNamed
+ *   F12 missing(): drop a part of PARTS         -> testWhatTheQuoteDoesNotHaveIsNamed
  * and Model/PricedOrder/PlainAddress.php:
  *   F9 PHONE_DIGITS: 99                         -> ... (two numbers in one)
  *   F10 phone(): drop `$isPart ||`              -> ... (a word inside)
@@ -47,6 +49,9 @@ class AddressFillerTest extends TestCase
 
     /** @var mixed What the filler left on the cart for the order comment. */
     private $asQuoted;
+
+    /** @var mixed The parts the filler says nobody gave, by address. */
+    private $missing;
 
     /** @var string A part this store never takes. */
     private $never = '';
@@ -159,8 +164,12 @@ class AddressFillerTest extends TestCase
         $cart->method('getShippingAddress')->willReturn($shipping);
         $cart->method('isVirtual')->willReturn($virtual);
         $cart->method('setData')->willReturnCallback(function ($key, $value) use ($cart) {
-            self::assertSame(AddressFiller::AS_QUOTED, $key);
-            $this->asQuoted = $value;
+            if ($key === AddressFiller::MISSING_PARTS) {
+                $this->missing = $value;
+            } else {
+                self::assertSame(AddressFiller::AS_QUOTED, $key);
+                $this->asQuoted = $value;
+            }
 
             return $cart;
         });
@@ -200,6 +209,33 @@ class AddressFillerTest extends TestCase
         self::assertSame(['Not provided'], (array) $billing->getData('street'));
         self::assertSame('Not provided', $billing->getData('city'));
         self::assertSame('-', $billing->getData('telephone'));
+    }
+
+    public function testWhatTheQuoteDoesNotHaveIsNamed(): void
+    {
+        $nothing = ['getCity' => '', 'getStreet' => ['', ' '], 'getPostcode' => null, 'getTelephone' => null];
+        $this->fill([
+            'shipping_address' => $this->given(['getCity' => ' ']),
+            'billing_address' => $this->given($nothing),
+            'first_name' => null,
+            'last_name' => '',
+        ]);
+        self::assertSame(
+            [
+                'billing' => ['firstname', 'lastname', 'street', 'city', 'postcode', 'telephone'],
+                'shipping' => ['firstname', 'lastname', 'city'],
+            ],
+            $this->missing
+        );
+
+        $this->fill([]);
+        self::assertSame(['street', 'city', 'telephone'], $this->missing['billing']);
+
+        $this->missing = null;
+        $this->fill(['billing_address' => $this->given(['getCity' => 'St. Louis'])]);
+        self::assertNull($this->missing);
+        $this->fill(['billing_address' => $this->given(['getTelephone' => ''])], true);
+        self::assertSame(['billing' => ['telephone']], $this->missing);
     }
 
     public function testNoDeliveryAddressForAnOrderWithNothingToDeliver(): void

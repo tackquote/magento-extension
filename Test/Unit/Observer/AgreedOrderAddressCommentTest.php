@@ -23,9 +23,10 @@ class AgreedOrderAddressCommentTest extends TestCase
 {
     /**
      * @param mixed $values
+     * @param mixed $missing
      * @return array The comments on the order.
      */
-    private function observe($values): array
+    private function observe($values, $missing = null): array
     {
         $order = new class {
             /** @var array<int, array> */
@@ -36,7 +37,10 @@ class AgreedOrderAddressCommentTest extends TestCase
                 $this->comments[] = [(string) $comment, $status, $isVisibleOnFront];
             }
         };
-        $quote = new DataObject([AddressFiller::AS_QUOTED => $values]);
+        $quote = new DataObject([
+            AddressFiller::AS_QUOTED => $values,
+            AddressFiller::MISSING_PARTS => $missing,
+        ]);
         (new AgreedOrderAddressComment())->execute(
             new Observer(['event' => new Event(['order' => $order, 'quote' => $quote])])
         );
@@ -59,6 +63,39 @@ class AgreedOrderAddressCommentTest extends TestCase
                 'street' => "1 Main St #4\nDock B",
             ])
         );
+    }
+
+    /**
+     * @return array<string, array{0: array, 1: string}>
+     */
+    public static function missing(): array
+    {
+        return [
+            'both the same' => [
+                ['billing' => ['city', 'telephone'], 'shipping' => ['city', 'telephone']],
+                'City, Phone',
+            ],
+            'one of them' => [['billing' => ['street']], 'Billing address (Street address)'],
+            'different' => [
+                ['billing' => ['telephone'], 'shipping' => ['firstname', 'lastname', 'postcode']],
+                'Billing address (Phone), Shipping address (First name, Last name, Postal code)',
+            ],
+        ];
+    }
+
+    /**
+     * @dataProvider missing
+     */
+    public function testTheMissingPartsAreNamed(array $parts, string $words): void
+    {
+        $comments = $this->observe(['city' => 'St. Louis'], $parts);
+
+        self::assertCount(2, $comments);
+        self::assertSame([
+            'The quote does not have all of the address. Please add what is missing before you ship: ' . $words,
+            false,
+            false,
+        ], $comments[0]);
     }
 
     public function testNoCommentWhenNothingWasChanged(): void

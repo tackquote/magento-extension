@@ -142,7 +142,9 @@ define([
                     // Chosen variant, e.g. {"144":"166"}. Without carrying this the
                     // server resolves the PARENT sku at the cheapest variant's price.
                     superAttribute: _.isObject(row.superAttribute) ? row.superAttribute : {},
-                    targetPrice: cleanTarget(row.targetPrice)
+                    targetPrice: cleanTarget(row.targetPrice),
+                    // How many of these came from the cart (cart-seed.js).
+                    cartQty: Math.max(0, parseInt(row.cartQty, 10) || 0)
                 };
             })
             .slice(0, MAX_ITEMS);
@@ -1084,13 +1086,14 @@ define([
         /*
          * Cart page, normal mode (Block\CartQuoteButton): copy the cart's SKUs and quantities
          * into the quote list, from the `cart` customer-data section the minicart already
-         * holds. The Magento cart itself is not touched.
+         * holds. The Magento cart itself is not touched. Pressing it again adds nothing twice.
          */
         $(document).on('click', '[data-role="tackquote-cart-seed"]', function () {
             var $ctx = $(this).closest('[data-role="tackquote-cart-quote"]'),
                 cart = customerData.get('cart')(),
                 seeded = cartSeed(cart && cart.items, MAX_ITEMS),
-                left = seeded.lines.length ? mergeRows(seeded.lines) : [],
+                list = readList(),
+                left = cartSeed.into(list, seeded.lines, MAX_ITEMS),
                 skipped = seeded.skipped.concat(left);
 
             if (!seeded.lines.length) {
@@ -1098,6 +1101,8 @@ define([
 
                 return;
             }
+            writeList(list);
+            renderList();
             if (skipped.length) {
                 notify($ctx, fill(
                     $t('Not added, request these from their product pages: %1'),
