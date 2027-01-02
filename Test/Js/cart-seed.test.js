@@ -4,6 +4,11 @@
  *   node Test/Js/cart-seed.test.js
  *
  * Exits non-zero on the first failed assertion.
+ *
+ * Mutations, each fails here:
+ *   C1 cart-seed.js into(): drop `if (row.cartQty !== qty)` and its `- (row.cartQty || 0)`.
+ *   C2 into(): drop `row.cartQty = qty`, or the sum per SKU.
+ *   C3 quote-app.js readList(): drop `cartQty`, or call mergeRows() for the cart again.
  */
 'use strict';
 
@@ -85,6 +90,76 @@ test('rows beyond the free space are skipped and named, not silently cut', funct
 
     assert.strictEqual(out.lines.length, 1);
     assert.deepStrictEqual(out.skipped, ['Nut']);
+});
+
+/** One press of the cart page's button, with the list stored and read again as quote-app.js does. */
+function press(list, items) {
+    var left = cartSeed.into(list, cartSeed(items, 50).lines, 3);
+
+    return {left: left, list: JSON.parse(JSON.stringify(list)), qty: list.map(function (row) {
+        return row.sku + ' ' + row.qty;
+    })};
+}
+
+test('pressing the button again gives the same list', function () {
+    var cart = [item(), item({product_sku: 'S-2', qty: 1})],
+        once = press([], cart),
+        twice = press(once.list, cart);
+
+    assert.deepStrictEqual(once.qty, ['S-1 2', 'S-2 1']);
+    assert.deepStrictEqual(twice.qty, once.qty);
+    assert.deepStrictEqual(press(twice.list, cart).list, once.list);
+});
+
+test('a changed cart gives the new quantities, and what the shopper added himself stays', function () {
+    var list = press([{sku: 'S-1', name: 'Bolt', qty: 3, superAttribute: {}}], [item()]).list;
+
+    assert.strictEqual(list[0].qty, 5);
+    list = press(list, [item({qty: 6})]).list;
+    assert.strictEqual(list[0].qty, 9);
+    list = press(list, [item({qty: 1})]).list;
+    assert.strictEqual(list[0].qty, 4);
+
+    // Changed on the list: kept while the cart is the same, and never below the cart's new number.
+    list = press([], [item({qty: 4})]).list;
+    list[0].qty = 1;
+    assert.deepStrictEqual(press(list, [item({qty: 4})]).qty, ['S-1 1']);
+    assert.deepStrictEqual(press(list, [item({qty: 2})]).qty, ['S-1 2']);
+});
+
+test('one product on two cart lines is one row, also the second time', function () {
+    var cart = [item(), item({qty: 5})],
+        once = press([], cart);
+
+    assert.deepStrictEqual(once.qty, ['S-1 7']);
+    assert.deepStrictEqual(press(once.list, cart).qty, ['S-1 7']);
+});
+
+test('a product removed from the list comes back, one that left the cart stays', function () {
+    var list = press([], [item(), item({product_sku: 'S-2'})]).list;
+
+    assert.deepStrictEqual(press(list.slice(1), [item()]).qty, ['S-2 2', 'S-1 2']);
+});
+
+test('a full list names what has no room, and a parent with chosen options is another row', function () {
+    var list = [
+        {sku: 'S-1', qty: 1, superAttribute: {144: '166'}},
+        {sku: 'S-8', qty: 1, superAttribute: {}}
+    ], out = press(list, [item(), item({product_sku: 'S-9', product_name: 'Nut'})]);
+
+    assert.deepStrictEqual(out.qty, ['S-1 1', 'S-8 1', 'S-1 2']);
+    assert.deepStrictEqual(out.left, ['Nut']);
+});
+
+test('the quote list keeps the number and the button uses it', function () {
+    var app = require('fs').readFileSync(path.join(__dirname,
+            '../../view/frontend/web/js/quote-app.js'), 'utf8'),
+        handler = app.slice(app.indexOf("'[data-role=\"tackquote-cart-seed\"]'")).split('openDrawer();')[0];
+
+    assert.ok(/\n\s+cartQty: Math\.max\(0, parseInt\(row\.cartQty, 10\) \|\| 0\)/.test(app));
+    assert.ok(/left = cartSeed\.into\(list, seeded\.lines, MAX_ITEMS\)/.test(handler));
+    assert.ok(/writeList\(list\);\s+renderList\(\);/.test(handler));
+    assert.ok(handler.indexOf('mergeRows') === -1);
 });
 
 test('garbage input yields nothing', function () {

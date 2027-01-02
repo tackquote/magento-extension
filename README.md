@@ -118,7 +118,9 @@ above; nothing here adds a second form or a second submit path.
   `view/frontend/layout/checkout_cart_index.xml`, under "Proceed to Checkout") copies the
   SKUs and quantities of the cart into the quote list, in the browser, from the `cart`
   customer-data section the minicart already uses (`view/frontend/web/js/cart-seed.js`), and
-  opens the list. The cart is not changed and the two stay separate afterwards. Bundle and
+  opens the list. The cart is not changed and the two stay separate afterwards. Pressed again,
+  it adds nothing twice: a product whose quantity changed in the cart gets the new quantity, and
+  what the shopper put on the list besides the cart stays. Bundle and
   gift-card items, and items with custom options, are left out and named to the shopper:
   their cart SKU is built from the chosen options, so no product carries it. Not shown while
   quote-only mode applies to the visitor (that mode has its own panel on the cart page).
