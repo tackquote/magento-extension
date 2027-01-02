@@ -99,5 +99,20 @@
                 <group>offline</group>
             </tackquote_net_terms>
         </payment>
+        <!--
+          The delivery line of an order TackQuote places for an accepted quote without a shipping
+          charge (Model\Carrier\AgreedShipping). "Active" only lets Magento ask the carrier: it
+          answers nothing in a shopper's checkout, so there is no setting to show.
+        -->
+        <carriers>
+            <tackquote>
+                <active>1</active>
+                <model>TackQuote\Quotes\Model\Carrier\AgreedShipping</model>
+                <title>Delivery</title>
+                <name>As agreed on the quote</name>
+                <sallowspecific>0</sallowspecific>
+                <showmethod>0</showmethod>
+            </tackquote>
+        </carriers>
     </default>
 </config>

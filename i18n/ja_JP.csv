@@ -296,6 +296,7 @@
 "Account prices charged in cart","カートでアカウント価格を請求"
 "Order limits enforced","注文数量の制限を適用中"
 "TackQuote account price could not be confirmed; store price charged.","TackQuote のアカウント価格を確認できなかったため、ストア価格で請求しました。"
+"Magento does not take every character of the billing address. The quote says: %1","Magento は請求先住所の一部の文字を受け付けません。見積書の記載: %1"
 "%1: %2 You have %3 in your cart.","%1：%2 カートには %3 入っています。"
 "The order total must be at least %1.","注文合計は %1 以上である必要があります。"
 "The order total must be at most %1.","注文合計は %1 以下である必要があります。"
@@ -543,3 +544,5 @@
 "Show a size and color grid on products with options","オプションのある商品にサイズと色の一覧表を表示"
 "Show store prices to visitors","訪問者にストア価格を表示"
 "We could not confirm your account prices, so the order was not placed. Please review your cart.","アカウント価格を確認できなかったため、注文は確定していません。カートをご確認ください。"
+"Place orders at agreed quote prices","見積りで合意した価格で注文を作成"
+"As agreed on the quote","見積りで合意したとおり"

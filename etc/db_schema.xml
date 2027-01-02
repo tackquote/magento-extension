@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!--
+  Which Magento order each accepted quote became (Model\PricedOrder\Ledger). The reference is the
+  primary key: that is what stops a second order for the same quote.
+  No db_schema_whitelist.json on purpose: the table must survive a disabled module (see Ledger).
+-->
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">
+    <table name="tackquote_priced_order" resource="default" engine="innodb"
+           comment="Orders TackQuote placed for accepted quotes">
+        <column xsi:type="varchar" name="reference" nullable="false" length="32" comment="TackQuote Reference"/>
+        <column xsi:type="varchar" name="claim" nullable="false" length="64" comment="Request Placing It"/>
+        <column xsi:type="int" name="claimed_at" unsigned="true" nullable="false" identity="false"
+                comment="Claimed At, Unix Time"/>
+        <column xsi:type="int" name="quote_id" unsigned="true" nullable="true" identity="false"
+                comment="Cart ID"/>
+        <column xsi:type="int" name="order_id" unsigned="true" nullable="true" identity="false"
+                comment="Order ID"/>
+        <column xsi:type="varchar" name="increment_id" nullable="true" length="50" comment="Order Number"/>
+        <column xsi:type="decimal" name="total" scale="4" precision="20" unsigned="false" nullable="true"
+                comment="Order Grand Total"/>
+        <column xsi:type="varchar" name="currency" nullable="true" length="3" comment="Order Currency"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="reference"/>
+        </constraint>
+    </table>
+</schema>

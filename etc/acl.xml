@@ -29,6 +29,13 @@
                     -->
                     <resource id="TackQuote_Quotes::connect" title="Connect with TackQuote" translate="title"
                               sortOrder="20"/>
+                    <!--
+                      For the TackQuote integration, not for a person: places the order of an
+                      accepted quote at the accepted prices (etc/webapi.xml). An integration set up
+                      before this resource existed does not have it until the merchant ticks it.
+                    -->
+                    <resource id="TackQuote_Quotes::priced_orders" title="Place orders at agreed quote prices"
+                              translate="title" sortOrder="30"/>
                 </resource>
                 <resource id="Magento_Backend::stores">
                     <resource id="Magento_Backend::stores_settings">

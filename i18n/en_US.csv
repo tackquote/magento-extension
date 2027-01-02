@@ -298,6 +298,7 @@
 "Account prices charged in cart","Account prices charged in cart"
 "Order limits enforced","Order limits enforced"
 "TackQuote account price could not be confirmed; store price charged.","TackQuote account price could not be confirmed; store price charged."
+"Magento does not take every character of the billing address. The quote says: %1","Magento does not take every character of the billing address. The quote says: %1"
 "%1: %2 You have %3 in your cart.","%1: %2 You have %3 in your cart."
 "The order total must be at least %1.","The order total must be at least %1."
 "The order total must be at most %1.","The order total must be at most %1."
@@ -545,3 +546,5 @@
 "Show a size and color grid on products with options","Show a size and color grid on products with options"
 "Show store prices to visitors","Show store prices to visitors"
 "We could not confirm your account prices, so the order was not placed. Please review your cart.","We could not confirm your account prices, so the order was not placed. Please review your cart."
+"Place orders at agreed quote prices","Place orders at agreed quote prices"
+"As agreed on the quote","As agreed on the quote"

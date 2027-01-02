@@ -54,6 +54,7 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
     ];
 
     private const MAX_NOTE_LENGTH = 2000;
+    private const MAX_LINE_NAME = 500;
     private const MAX_QTY = 1000000;
 
     /** Matches MAX_ITEMS on the Tack side, so a list that submits here is never truncated there. */
@@ -276,18 +277,14 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
             );
         }
 
-        // Configurable selections come back as a display string per line; fold them into
-        // the note so the seller sees which variants were requested.
-        $optionNotes = [];
+        // The options of each variant, from the product page, the grid or the cart, go into the
+        // line's name, and only there. TackQuote does not change the seller's product for it.
         foreach ($lineItems as $i => $line) {
             $options = (string) ($line['options'] ?? '');
             unset($lineItems[$i]['options']);
             if ($options !== '') {
-                $optionNotes[] = $line['sku'] . ' — ' . $options;
+                $lineItems[$i]['name'] = mb_substr($line['name'] . ' (' . $options . ')', 0, self::MAX_LINE_NAME);
             }
-        }
-        if ($optionNotes !== []) {
-            $note = trim(implode("\n", $optionNotes) . "\n" . $note);
         }
 
         $payload = [

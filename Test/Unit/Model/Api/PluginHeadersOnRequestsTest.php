@@ -126,6 +126,11 @@ class PluginHeadersOnRequestsTest extends TestCase
 
         $this->assertPluginHeadersBesideTheKey($this->sent[0]);
         self::assertSame('Bearer ' . self::KEY, $this->sent[0]['Authorization'] ?? null, 'unchanged on these routes');
+        self::assertSame(
+            'TackQuote-Magento2/' . self::PLUGIN['X-TackQuote-Plugin-Version'],
+            $this->sent[0]['User-Agent'] ?? null,
+            'the installed version, never a fixed one'
+        );
         self::assertSame([5], $this->asked, 'the site URL is the store the request is for');
     }
 

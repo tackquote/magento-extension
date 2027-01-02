@@ -19,8 +19,10 @@
  *   - a simple, virtual or downloadable item WITH custom options: same reason (the options are
  *     appended to its SKU), and the quote could not say which options were chosen.
  * A configurable item is kept: its cart SKU is the chosen child's SKU, which the server resolves
- * directly. UNVERIFIED on a store with a configurable that ALSO has custom options; the server
- * then fails to resolve the SKU and leaves that line out.
+ * directly. Its name gets what was chosen behind it, as in the size and color grid: "Tee (XS /
+ * Black)". Those entries of `options` have an `option_value` (Configurable::
+ * getSelectedAttributesInfo()); custom options do not. UNVERIFIED on a store with a configurable
+ * that ALSO has custom options; the server then fails to resolve the SKU and leaves that line out.
  *
  * No dependencies, and written so it runs under RequireJS on the storefront and under plain
  * Node for its unit test (Test/Js/cart-seed.test.js).
@@ -50,6 +52,38 @@
     }
 
     /**
+     * The name as text: Magento escapes it for HTML (Escaper::escapeHtml()), and the list does not
+     * write HTML.
+     *
+     * @param {String} name
+     * @return {String}
+     */
+    function plain(name) {
+        var signs = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': '\'', '&amp;': '&'};
+
+        return name.replace(/&(?:lt|gt|quot|amp|#039);/g, function (sign) {
+            return signs[sign];
+        });
+    }
+
+    /**
+     * What was chosen on a configurable item, as the size and color grid writes it.
+     *
+     * @param {*} options
+     * @return {String} " (XS / Black)" or ''.
+     */
+    function chosen(options) {
+        var values = (Array.isArray(options) ? options : []).filter(function (option) {
+            return option && option.option_value !== undefined && typeof option.value === 'string' &&
+                option.value !== '';
+        }).map(function (option) {
+            return option.value;
+        });
+
+        return values.length ? ' (' + values.join(' / ') + ')' : '';
+    }
+
+    /**
      * @param {Array} items The `cart` section's `items`.
      * @param {Number} maxLines Rows the quote list can still take.
      * @return {{lines: Array, skipped: Array}}
@@ -68,7 +102,8 @@
 
             type = String(item.product_type || '');
             sku = typeof item.product_sku === 'string' ? item.product_sku : '';
-            name = typeof item.product_name === 'string' && item.product_name !== '' ? item.product_name : sku;
+            name = typeof item.product_name === 'string' && item.product_name !== '' ?
+                plain(item.product_name) : sku;
             qty = Math.floor(Number(item.qty));
 
             if (sku === '' || KEEP_TYPES.indexOf(type) === -1 ||
@@ -90,7 +125,7 @@
 
             lines.push({
                 sku: sku,
-                name: name,
+                name: name + (type === 'configurable' ? chosen(item.options) : ''),
                 qty: Math.min(qty, MAX_QTY),
                 superAttribute: {}
             });

@@ -296,6 +296,7 @@
 "Account prices charged in cart","Prix du compte facturés dans le panier"
 "Order limits enforced","Limites de commande appliquées"
 "TackQuote account price could not be confirmed; store price charged.","Le prix du compte TackQuote n’a pas pu être confirmé ; le prix boutique a été facturé."
+"Magento does not take every character of the billing address. The quote says: %1","Magento n’accepte pas tous les caractères de l’adresse de facturation. Le devis indique : %1"
 "%1: %2 You have %3 in your cart.","%1 : %2 Vous en avez %3 dans votre panier."
 "The order total must be at least %1.","Le total de la commande doit être d’au moins %1."
 "The order total must be at most %1.","Le total de la commande doit être d’au plus %1."
@@ -543,3 +544,5 @@
 "Show a size and color grid on products with options","Afficher une grille de tailles et de couleurs sur les produits à options"
 "Show store prices to visitors","Afficher les prix de la boutique aux visiteurs"
 "We could not confirm your account prices, so the order was not placed. Please review your cart.","Nous n'avons pas pu confirmer les prix de votre compte ; la commande n'a donc pas été passée. Veuillez vérifier votre panier."
+"Place orders at agreed quote prices","Passer des commandes aux prix convenus dans le devis"
+"As agreed on the quote","Comme convenu dans le devis"

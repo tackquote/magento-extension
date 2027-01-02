@@ -293,14 +293,16 @@ class Client
         $this->curl->addHeader('X-Api-Key', $apiKey);
         $this->curl->addHeader('Content-Type', 'application/json');
         $this->curl->addHeader('Accept', 'application/json');
-        $this->curl->addHeader('User-Agent', 'TackQuote-Magento2/1.0.0');
+        $pluginHeaders = $this->pluginHeaders->get($storeId);
+        $version = $pluginHeaders[PluginHeaders::HEADER_VERSION] ?? '';
+        $this->curl->addHeader('User-Agent', 'TackQuote-Magento2' . ($version === '' ? '' : '/' . $version));
         if ($path === self::PATH_PING) {
             // Where this store takes an accepted-quote checkout link, or `off`
             // (Model\QuoteCheckout\LandingUrl). An older server ignores the header.
             $this->curl->addHeader(LandingUrl::HEADER, $this->landingUrl->headerValue($storeId));
         }
         // Informational, on every request (Model\Api\PluginHeaders); never a credential.
-        foreach ($this->pluginHeaders->get($storeId) as $name => $value) {
+        foreach ($pluginHeaders as $name => $value) {
             $this->curl->addHeader($name, $value);
         }
 
