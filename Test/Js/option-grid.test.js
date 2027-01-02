@@ -14,7 +14,7 @@ var assert = require('assert'),
     JS = path.join(__dirname, '..', '..', 'view', 'frontend', 'web', 'js'),
     // The file every TackQuote storefront ships. Change it in tack's packages/widget, copy it
     // here, and change this line with it.
-    SHARED = 'b906f5559a8ceb050ce460f8ca726e4c2aabea3f634e7d557a517ca6c60fffb2',
+    SHARED = '03f4533cb3c5164b980af56cbf0afeb9d7ac3c726c27cf4282ff62b6c77dcb2e',
     factory = require(path.join(JS, 'option-grid.js')),
     tests = [];
 
@@ -31,7 +31,9 @@ function page(options) {
             offered: [],
             removed: 0,
             mounted: null,
-            near: null
+            near: null,
+            pageColor: 'rgb(255, 255, 255)',
+            set: {}
         }, options),
         jquery = function () {
             return {
@@ -48,7 +50,7 @@ function page(options) {
     global.window = {
         URLSearchParams: URLSearchParams,
         setTimeout: function (fn) { setImmediate(fn); },
-        getComputedStyle: function () { return {backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)'}; },
+        getComputedStyle: function () { return {backgroundColor: p.pageColor, color: 'rgb(0, 0, 0)', getPropertyValue: function () { return ''; }}; },
         fetch: function (url, init) {
             p.fetches.push([url, init]);
             if (p.answer === null) {
@@ -73,7 +75,7 @@ function page(options) {
     };
     p.element = {
         parentElement: null,
-        style: {setProperty: function () {}},
+        style: {setProperty: function (name, value) { p.set[name] = value; }},
         remove: function () { p.removed += 1; }
     };
     p.start = factory(jquery, function () {}, {invalidate: function () {}, reload: function () {}}, {
@@ -177,13 +179,93 @@ test('colors are readable whatever the theme gives', function () {
         white = [255, 255, 255, 1],
         black = [0, 0, 0, 1],
         pale = [230, 230, 230, 1],
-        blue = [0, 60, 160, 1];
+        blue = [0, 60, 160, 1],
+        messages = {good: [27, 110, 60, 1], bad: [179, 38, 30, 1], warn: [138, 75, 0, 1], line: null};
 
     assert.deepStrictEqual(palette({page: white, text: black, fill: blue, words: white}),
-        {page: white, text: black, accent: blue, onAccent: white, dark: false});
+        Object.assign({page: white, text: black, accent: blue, onAccent: white, dark: false}, messages));
     assert.deepStrictEqual(palette({page: white, text: pale, fill: pale, words: white}),
-        {page: white, text: black, accent: black, onAccent: white, dark: false});
+        Object.assign({page: white, text: black, accent: black, onAccent: white, dark: false}, messages));
     assert.strictEqual(palette({page: black, text: null, fill: null, words: null}).dark, true);
+});
+
+test('green, red and amber are used only where they can be read', function () {
+    var palette = page().start.parts.palette;
+
+    // WCAG 2 contrast, worked out here on its own.
+    const light = (c) => {
+        const [r, g, b] = c.map((n) => (n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    };
+    const on = (gray) => {
+        const p = palette({ page: [gray, gray, gray, 1], text: null, fill: null, words: null });
+        return [p.good, p.bad, p.warn].map((c) => c.slice(0, 3));
+    };
+    for (let gray = 0; gray <= 255; gray++) {
+        for (const c of on(gray)) {
+            const pair = [light(c), light([gray, gray, gray])];
+            const ratio = Math.max(...pair) / Math.min(...pair);
+            assert.ok(ratio >= 4.5, `${c} on gray ${gray} is ${ratio.toFixed(2)}:1`);
+        }
+    }
+
+    // On a white and on a black page they are the shared grid's own.
+    const sheet = fs.readFileSync(path.join(JS, 'shared', 'option-grid.js'), 'utf8');
+    ['good', 'bad', 'warn'].forEach((name, i) => {
+        const own = [...sheet.matchAll(new RegExp(`var\\(--tq-${name},#(\\w{6})\\)`, 'g'))].map((m) =>
+            m[1].match(/../g).map((hex) => parseInt(hex, 16))
+        );
+        assert.deepStrictEqual(own, [on(255)[i], on(0)[i]], name);
+    });
+});
+
+test("the boxes' lines can be seen on a mid-gray page and are today's anywhere else", function () {
+    const dress = page().start.parts.dress;
+
+    // WCAG 2 contrast, worked out here on its own.
+    const light = (c) => {
+        const [r, g, b] = c.map((n) => (n / 255 <= 0.04045 ? n / 255 / 12.92 : ((n / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    };
+    const ratio = (a, b) => Math.max(light(a), light(b)) / Math.min(light(a), light(b));
+    const rgb = (c) => `rgb(${c.join(', ')})`;
+    // What the page's script puts on the grid for the boxes; `own` is a theme's.
+    const line = (page, text, own = '') => {
+        const set = {};
+        window.getComputedStyle = () => ({ backgroundColor: rgb(page), color: rgb(text), getPropertyValue: () => own });
+        dress({ parentElement: null, style: { setProperty: (name, value) => (set[name] = value) } });
+        assert.ok(set['--tq-bg'], 'the page was read');
+        return set['--tq-input-border'];
+    };
+    // The shared grid's own line on that page: gray at 40%.
+    const sheet = fs.readFileSync(path.join(JS, 'shared', 'option-grid.js'), 'utf8');
+    assert.ok(sheet.includes("'var(--tq-input-border,rgba(127,127,127,.4))'"), 'the line this test is about');
+    const today = (page) => ratio(page.map((n) => Math.round(127 * 0.4 + n * 0.6)), page);
+    const check = (page, text) => {
+        const now = line(page, text);
+        if (today(page) >= 1.3) assert.strictEqual(now, undefined, `${page} keeps today's line`);
+        else assert.ok(now && ratio(now.match(/\d+/g).map(Number), page) >= 3, `${now} on ${page}`);
+    };
+    for (let gray = 0; gray <= 255; gray++) for (const text of [0, 51, 255]) check([gray, gray, gray], [text, text, text]);
+    for (let n = 0; n < 216; n++) check([n % 6, Math.floor(n / 6) % 6, Math.floor(n / 36)].map((c) => c * 51), [34, 34, 34]);
+
+    // White, light and dark pages are not touched; mid-gray ones are.
+    for (const gray of [0, 17, 34, 51, 68, 204, 221, 238, 245, 255])
+        assert.strictEqual(line([gray, gray, gray], [0, 0, 0]), undefined, `gray ${gray}`);
+    for (const gray of [96, 112, 128, 136, 153, 170]) assert.ok(line([gray, gray, gray], [0, 0, 0]), `gray ${gray}`);
+    // A theme's own line stays.
+    assert.strictEqual(line([128, 128, 128], [0, 0, 0], ' #123456'), undefined);
+});
+
+test('the message colors reach the grid', async function () {
+    var p = page({pageColor: 'rgb(136, 136, 136)', answer: {status: 200, body: {status: 'ok', grid: {name: 'Hoodie'}, text: {}, cart: true}}});
+
+    p.start({productId: '9', gridUrl: '/show'}, p.element);
+    p.near([{isIntersecting: true}]);
+    await settle();
+    ['--tq-good', '--tq-bad', '--tq-warn'].forEach(function (name) {
+        assert.strictEqual(p.set[name], 'rgb(0, 0, 0)', name);
+    });
 });
 
 test('nothing is asked before the grid is near, and the page is left alone without one', async function () {
