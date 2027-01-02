@@ -649,6 +649,28 @@ class SubmitTest extends TestCase
         return $sent;
     }
 
+    public function testTheOptionsOfEachVariantGoIntoTheNoteAboveTheShoppersWords(): void
+    {
+        $words = str_repeat('Options are long. ', 20);
+        $this->params = ['note' => 'Please call first.'];
+        $this->productResolver->method('resolve')->willReturnCallback(function ($sku, $qty) use (&$words) {
+            return ['options' => $sku === 'B-2' ? $words : 'Size: M, Color: Blue'] + self::line($sku, $qty);
+        });
+        $this->params += $this->listParams();
+
+        $sent = $this->captureSentPayload();
+
+        $this->assertSame("A-1: Size: M, Color: Blue\nB-2: " . $words . "\nPlease call first.", $sent['note']);
+        $this->assertSame('Product A-1', $sent['lineItems'][0]['name']);
+        $this->assertArrayNotHasKey('options', $sent['lineItems'][0]);
+
+        // The API refuses a note over 10,000 characters: the options are cut, not the words.
+        $words = str_repeat('x', 12000);
+        $sent = $this->captureSentPayload();
+        $this->assertSame(9000, mb_strlen($sent['note']));
+        $this->assertStringEndsWith("x\nPlease call first.", $sent['note']);
+    }
+
     public function testANegativeTargetPriceIsRejectedBeforeAnyQuoteIsCreated(): void
     {
         $this->targetsOn = true;

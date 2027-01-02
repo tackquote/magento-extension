@@ -167,6 +167,9 @@ class ProductQuoteResolver
                 $quoted = $child;
                 $options = $this->describeSelection($product, $superAttribute);
             }
+        } elseif ($product->getTypeId() !== Configurable::TYPE_CODE) {
+            // The grid and the cart name a variant by its own SKU.
+            $options = $this->describeVariant($product);
         }
 
         /*
@@ -250,6 +253,37 @@ class ProductQuoteResolver
 
             return null;
         }
+    }
+
+    /**
+     * The options that make this product a variant, '' for a product that is none.
+     *
+     * @param Product $child
+     * @return string
+     */
+    private function describeVariant(Product $child): string
+    {
+        try {
+            foreach ($this->configurableType->getParentIdsByChild($child->getId()) as $parentId) {
+                $parent = $this->productRepository->getById((int) $parentId);
+                $chosen = [];
+                foreach ($this->configurableType->getConfigurableAttributes($parent) as $attribute) {
+                    $code = (string) $attribute->getProductAttribute()->getAttributeCode();
+                    $chosen[(int) $attribute->getAttributeId()] = $child->getData($code);
+                }
+                $options = $this->describeSelection($parent, $chosen);
+                if ($options !== '') {
+                    return $options;
+                }
+            }
+        } catch (\Throwable $e) {
+            // A variant without its words is still the right SKU at the right price.
+            $this->logger->debug(
+                'TackQuote: could not read the options of ' . $child->getSku() . ': ' . $e->getMessage()
+            );
+        }
+
+        return '';
     }
 
     /**

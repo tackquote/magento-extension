@@ -276,18 +276,20 @@ class Submit extends Action implements HttpPostActionInterface, CsrfAwareActionI
             );
         }
 
-        // Configurable selections come back as a display string per line; fold them into
-        // the note so the seller sees which variants were requested.
+        // The options of each variant, from the product page, the grid or the cart, go into the
+        // note. Not into the line's name: TackQuote saves that as the variant's catalog name.
         $optionNotes = [];
         foreach ($lineItems as $i => $line) {
             $options = (string) ($line['options'] ?? '');
             unset($lineItems[$i]['options']);
             if ($options !== '') {
-                $optionNotes[] = $line['sku'] . ' — ' . $options;
+                $optionNotes[] = $line['sku'] . ': ' . $options;
             }
         }
         if ($optionNotes !== []) {
-            $note = trim(implode("\n", $optionNotes) . "\n" . $note);
+            // Cut, when it must be, in the options: never in what the shopper wrote.
+            $room = QuotePayloadBuilder::MAX_NOTE_WITH_TARGETS - mb_strlen($note) - 1;
+            $note = trim(mb_substr(implode("\n", $optionNotes), 0, $room) . "\n" . $note);
         }
 
         $payload = [

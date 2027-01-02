@@ -71,8 +71,10 @@ which reads the real customer-visible price through the price-info pipeline (`fi
 falling back to `getFinalPrice()` then `getPrice()`), so special prices, catalog price rules
 and tier prices are honoured. localStorage is fully editable by the shopper, so a posted
 price would let anyone quote themselves any amount. For a configurable, the chosen variant
-is resolved to the child SKU actually being quoted, and the selection is folded into the
-quote note as human-readable text ("Size: M, Color: Blue").
+is resolved to the child SKU actually being quoted, and its options are folded into the quote
+note as human-readable text ("WJ01-M-Blue: Size: M, Color: Blue"), also for a variant that
+came from the grid or the cart. They are not in the line's name: TackQuote saves that name on
+the variant in the seller's catalog.
 
 ### Storefront: size and color grid
 
@@ -1871,6 +1873,15 @@ magento-extension/                              (repository root)
 ```
 
 ## Changelog
+
+### Next release
+
+- A quote from the size and color grid or from the cart tells the options of each variant in
+  the note, as one from the product page already did.
+- The steps above the quote form fit on a phone.
+- The quote list button no longer covers the grid's message or its buttons, and long option
+  names wrap instead of being cut.
+- Every request names the installed version of this module. It always said 1.0.0 before.
 
 ### 1.9.1 (2027-01-02)
 

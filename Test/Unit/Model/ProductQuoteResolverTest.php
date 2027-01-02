@@ -70,7 +70,7 @@ class ProductQuoteResolverTest extends TestCase
 
         $this->configurableType = $this->getMockBuilder(Configurable::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['getProductByAttributes', 'getConfigurableAttributes'])
+            ->onlyMethods(['getProductByAttributes', 'getConfigurableAttributes', 'getParentIdsByChild'])
             ->getMock();
 
         $this->priceCurrency = $this->createMock(PriceCurrencyInterface::class);
@@ -121,6 +121,7 @@ class ProductQuoteResolverTest extends TestCase
                 'getStatus',
                 'getWebsiteIds',
                 'getTypeInstance',
+                'getData',
             ])
             ->getMock();
 
@@ -132,6 +133,10 @@ class ProductQuoteResolverTest extends TestCase
         $product->method('getFinalPrice')->willReturn($attributes['finalPrice'] ?? 0.0);
         $product->method('getStatus')->willReturn($attributes['status'] ?? 1);
         $product->method('getWebsiteIds')->willReturn($attributes['websiteIds'] ?? [1]);
+
+        $product->method('getData')->willReturnCallback(static function ($key = '') use ($attributes) {
+            return $attributes['data'][$key] ?? null;
+        });
 
         // Only consulted for non-composite types; composites short-circuit on type id.
         $typeInstance = $this->getMockBuilder(\Magento\Catalog\Model\Product\Type\AbstractType::class)
@@ -295,6 +300,84 @@ class ProductQuoteResolverTest extends TestCase
         $this->assertSame('WJ01-M-Blue', $line['sku']);
         $this->assertSame(39.00, $line['unitPrice']);
         $this->assertSame('1044', $line['externalProductId']);
+    }
+
+    /**
+     * A configurable attribute, as the type instance lists it.
+     *
+     * @param int $id
+     * @param string $code
+     * @param string $label
+     * @param array<string, string> $values
+     * @return \Magento\Framework\DataObject
+     */
+    private static function attribute(int $id, string $code, string $label, array $values)
+    {
+        $source = new class ($values) {
+            /** @var array<string, string> */
+            private $values;
+
+            public function __construct(array $values)
+            {
+                $this->values = $values;
+            }
+
+            public function getOptionText($value)
+            {
+                return $this->values[$value] ?? false;
+            }
+        };
+        $attribute = new \Magento\Framework\DataObject([
+            'attribute_code' => $code,
+            'store_label' => $label,
+            'source' => $source,
+        ]);
+
+        return new \Magento\Framework\DataObject(['attribute_id' => $id, 'product_attribute' => $attribute]);
+    }
+
+    /**
+     * THE BUG THIS GUARDS: the grid and the cart name a variant by its own SKU, and the quote
+     * then did not say which options it stands for. The line's own name stays the product's:
+     * TackQuote saves it as the variant's catalog name.
+     */
+    public function testAVariantNamedByItsOwnSkuTellsItsOptions(): void
+    {
+        $child = $this->product([
+            'sku' => 'WJ01-M-Blue',
+            'name' => 'Stellar Jacket Nr. 7',
+            'id' => 1044,
+            'finalPriceInfo' => 39.00,
+            'data' => ['size' => '167', 'color' => '50'],
+        ]);
+        $this->productRepository->method('get')->with('WJ01-M-Blue')->willReturn($child);
+        $this->productRepository->method('getById')->with(1043)
+            ->willReturn($this->product(['type' => 'configurable', 'id' => 1043]));
+        $this->configurableType->method('getParentIdsByChild')->with(1044)->willReturn(['1043']);
+        $this->configurableType->method('getConfigurableAttributes')->willReturn([
+            self::attribute(144, 'size', 'Size', ['167' => 'M']),
+            self::attribute(93, 'color', 'Color', ['50' => 'Blue']),
+        ]);
+
+        $line = $this->resolver->resolve('WJ01-M-Blue', 3);
+
+        $this->assertSame('Size: M, Color: Blue', $line['options']);
+        $this->assertSame('Stellar Jacket Nr. 7', $line['name']);
+        $this->assertSame('1044', $line['externalProductId']);
+    }
+
+    public function testAVariantWhoseOptionsCannotBeReadIsStillQuoted(): void
+    {
+        $this->productRepository->method('get')
+            ->willReturn($this->product(['sku' => 'WJ01-M-Blue', 'finalPriceInfo' => 39.00]));
+        $this->productRepository->method('getById')
+            ->willThrowException(new NoSuchEntityException(new Phrase('No such entity.')));
+        $this->configurableType->method('getParentIdsByChild')->willReturn(['1043']);
+
+        $line = $this->resolver->resolve('WJ01-M-Blue', 1);
+
+        $this->assertSame('', $line['options']);
+        $this->assertSame(39.00, $line['unitPrice']);
     }
 
     /**

@@ -793,6 +793,22 @@
 //  _____________________________________________
 
 .media-width(@extremum, @break) when (@extremum = 'max') and (@break = @screen__s) {
+    //  Three steps do not fit on one line of a phone: their words wrap beside the number.
+    .tackquote-steps__item {
+        gap: 6px;
+        overflow-wrap: break-word;
+        white-space: normal;
+
+        & + & {
+            flex: 1 1 auto;
+        }
+
+        & + &:after {
+            margin: 0 6px 0 8px;
+            min-width: 8px;
+        }
+    }
+
     .tackquote-form .actions-toolbar {
         margin-left: -@indent__base;
         margin-right: -@indent__base;
